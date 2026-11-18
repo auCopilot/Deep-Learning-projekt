@@ -1,0 +1,155 @@
+\documentclass[twocolumn]{article}
+
+% -------------------------------------------------
+% Packages
+% -------------------------------------------------
+
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{matlab-prettifier}
+\usepackage{listings}
+\usepackage{blindtext}
+\usepackage{geometry}
+\usepackage{float}
+\usepackage{dirtytalk}
+\usepackage{enumitem}
+\usepackage{derivative}
+\usepackage{biblatex}
+\usepackage{svg}
+\usepackage{hyperref}
+
+% -------------------------------------------------
+% Colors
+% -------------------------------------------------
+
+\definecolor{darkgreen}{rgb}{0.0, 0.5, 0.0}
+
+% -------------------------------------------------
+% Hyperlinks
+% -------------------------------------------------
+
+\hypersetup{
+colorlinks=true,
+linkcolor=blue,
+citecolor=blue,
+urlcolor=blue
+}
+
+% -------------------------------------------------
+% Theorem environments
+% -------------------------------------------------
+
+% Numbered
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+
+% Unnumbered
+\newtheorem*{theorem*}{Theorem}
+\newtheorem*{lemma*}{Lemma}
+\newtheorem*{proposition*}{Proposition}
+
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% -------------------------------------------------
+% Equation numbering
+% -------------------------------------------------
+
+% Reset equation numbering at each subsection
+\makeatletter
+\@addtoreset{equation}{subsection}
+\makeatother
+
+% If you want equations to be numbered by subsection,
+% uncomment the following line:
+% \renewcommand{\theequation}{\thesubsection.\arabic{equation}}
+
+% -------------------------------------------------
+% Python / MATLAB code formatting
+% -------------------------------------------------
+
+\lstset{
+language=Python,
+basicstyle=\ttfamily\small,
+keywordstyle=\color{blue},
+stringstyle=\color{darkgreen},
+commentstyle=\color{gray},
+showstringspaces=false,
+frame=single,
+numbers=left,
+numberstyle=\tiny\color{gray},
+breaklines=true
+}
+
+% -------------------------------------------------
+% Page geometry
+% -------------------------------------------------
+
+\geometry{
+a4paper,
+total={160mm,250mm},
+left=25mm,
+top=30mm,
+footskip=10mm
+}
+
+% -------------------------------------------------
+% Document settings
+% -------------------------------------------------
+
+\setlength{\parindent}{0pt}
+
+% -------------------------------------------------
+% Title
+% -------------------------------------------------
+
+\title{Deep Learning Final Project}
+\author{Thomas Sejer Canham, Kristian Braad Rasmussen, Mathias Mørch Sørensem, Tobias Granild}
+\date{\today}
+
+% =================================================
+% Document
+% =================================================
+
+\begin{document}
+
+% -------------------------------------------------
+% Title page
+% -------------------------------------------------
+
+\begin{titlepage}
+
+\maketitle
+\thispagestyle{empty}
+\end{titlepage}
+
+\section*{Column 1 Example Figure}
+\begin{figure}[H]
+\centering
+% example png
+\includegraphics[width=0.9\columnwidth]{example-image-a}
+
+\caption{Example figure in the first column.}
+\end{figure}
+
+\newpage
+
+\section*{Column 2 Example Figure}
+\begin{figure}[H]
+\centering
+% example png
+\includegraphics[width=0.9\columnwidth]{example-image-b}
+
+\caption{Example figure in the second column.}
+\end{figure}
+
+\end{document}
