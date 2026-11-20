@@ -439,12 +439,8 @@ def plot_station_map(df, param="temp_dry"):
 text_report(df)
 longest_flat_runs(df)
 
-plot_histograms(df)
-plot_missing(df)
-plot_station_count(df)
 plot_network_daily(df)
 plot_all_stations(df)
 plot_diurnal(df)
-plot_station_map(df, "temp_dry")
 
 plt.show()
