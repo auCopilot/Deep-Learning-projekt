@@ -11,6 +11,3 @@ A structured repository for the Deep Learning final project.
 - `Data/DMI/` — DMI source data
 - `Figures/` — generated plots and figures
 - `Report/main.tex` — LaTeX report
-
-
-Test
