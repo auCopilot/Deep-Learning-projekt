@@ -1,8 +1,5 @@
 ## CNN for the EUMETSAT satellite image data branch
-import torch
-import torch.nn as nn
-
-from PARAMETERS import CONV_GLOBAL_POOL, CONV_LAYER_1, CONV_LAYER_1_POOL, CONV_LAYER_2, CONV_LAYER_2_POOL, CONV_PROJECTION
+from PARAMETERS import *
 
 class EUMETSAT_CNN(nn.Module):
     """

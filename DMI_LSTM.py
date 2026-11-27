@@ -1,7 +1,5 @@
 """Model of the LSTM for the DMI data branch"""
-import torch.nn as nn
-
-from PARAMETERS import DMI_LSTM_PARAMS
+from PARAMETERS import *
 
 ## LSTM for the DMI data branch
 class DMI_LSTM(nn.Module):
