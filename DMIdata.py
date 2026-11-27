@@ -7,14 +7,14 @@ from tqdm import tqdm
 
 # ============================== Settings ==============================
 
-year = 2024
+year = 2026
 
-BASE_DIR = Path("/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/DMI")
+BASE_DIR = Path(__file__).parent / "Data" / "DMI"
 
 DATA_DIR = BASE_DIR / str(year)
-STATION_FILE = DATA_DIR / "selected_stations.json"
+STATION_FILE = BASE_DIR / "selected_stations.json"
 
-PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure"]
+PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
 COUNTRY = "DNK"
 
 REQUIRE_ALL_PARAMETERS = True
@@ -47,9 +47,6 @@ with STATION_FILE.open("r", encoding="utf-8") as file:
 
 
 # Check that the station list matches the current settings
-
-if station_data["year"] != year:
-    raise ValueError("Station list belongs to a different year.")
 
 if station_data["country"] != COUNTRY:
     raise ValueError("Country does not match station list.")
@@ -136,6 +133,36 @@ df = pd.DataFrame(rows)
 
 if df.empty:
     raise SystemExit("No measurements found for the selected stations.")
+
+
+# ---------------- 2.1 Save station coordinates ----------------
+# Store the coordinates in selected_stations.json so that other
+# scripts can access them without needing metadata.json.
+
+station_coordinates = (
+    df[["station_id", "longitude", "latitude"]]
+    .dropna()
+    .drop_duplicates(subset="station_id")
+    .sort_values("station_id")
+)
+
+station_data["station_coordinates"] = {
+    str(row["station_id"]): {
+        "longitude": float(row["longitude"]),
+        "latitude": float(row["latitude"]),
+    }
+    for _, row in station_coordinates.iterrows()
+}
+
+with STATION_FILE.open("w", encoding="utf-8") as file:
+    json.dump(station_data, file, indent=4)
+
+print(
+    f"Saved coordinates for "
+    f"{len(station_data['station_coordinates'])} stations "
+    f"to {STATION_FILE}"
+)
+
 
 df["observed"] = pd.to_datetime(df["observed"], utc=True)
 
