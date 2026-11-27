@@ -7,53 +7,10 @@ import os
 # TO BE IMPLEMENTED
 # from model import create_model_instance
 
-# IMPORT THE DATA SOMEHOW
-
-
 # CREATE MODEL INSTANCE
 model = create_model_instance(PARAMS)
 
-### TRAINING AND VALIDATION SETUP LIKE WEEK 4 EXERCISES ###
-# 
-
-# Convert data to PyTorch tensors
-
-
-X = torch.tensor(
-    train_data[["x", "y"]].to_numpy(),
-    dtype=torch.float32
-)
-labels = torch.tensor(
-    train_data["label"].to_numpy(),
-    dtype=torch.long
-)
-
-# Combine features and labels into one dataset
-dataset = TensorDataset(X, labels)
-
-# Split into training and validation sets
-train_dataset, val_dataset = random_split(
-    dataset,
-    TRAIN_VALIDATION_SPLIT,
-    generator=torch.Generator().manual_seed(42)
-)
-
-# Create dataloaders
-train_dataloader = DataLoader(
-    train_dataset,
-    batch_size=BATCH_SIZE,
-    shuffle=True
-)
-
-val_dataloader = DataLoader(
-    val_dataset,
-    batch_size=BATCH_SIZE,
-    shuffle=False
-)
-
-print(f"Train dataset contains {len(train_dataset)} samples")
-print(f"Validation dataset contains {len(val_dataset)} samples")
-
+from dataloader import val_dataloader, train_dataloader
 
 # Losses and "accuracies" for training and validation
 train_losses = []
