@@ -28,7 +28,7 @@ except ImportError:
 
 # ============================== Settings ==============================
 
-year = 2026
+year = 2024
 
 BASE_DIR = Path(
     "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/DMI"
