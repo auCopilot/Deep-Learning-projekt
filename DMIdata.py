@@ -7,12 +7,14 @@ from tqdm import tqdm
 
 # ============================== Settings ==============================
 
-year = 2024
+year = 2026
 
-BASE_DIR = Path("/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/DMI")
+BASE_DIR = Path(
+    "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/DMI"
+)
 
 DATA_DIR = BASE_DIR / str(year)
-STATION_FILE = DATA_DIR / "selected_stations.json"
+STATION_FILE = BASE_DIR / "selected_stations.json"
 
 PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure"]
 COUNTRY = "DNK"
@@ -47,9 +49,6 @@ with STATION_FILE.open("r", encoding="utf-8") as file:
 
 
 # Check that the station list matches the current settings
-
-if station_data["year"] != year:
-    raise ValueError("Station list belongs to a different year.")
 
 if station_data["country"] != COUNTRY:
     raise ValueError("Country does not match station list.")
