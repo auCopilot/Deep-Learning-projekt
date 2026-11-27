@@ -171,7 +171,7 @@ else:
 stations_per_year = []
 
 for year in YEARS:
-    csv_file = BASE_DIR / f"danish_temp_dry_humidity_wind_speed_pressure_raw_{year}_allparams.csv"
+    csv_file = BASE_DIR / f"danish_temp_dry_humidity_wind_speed_pressure_wind_dir_raw_{year}_allparams.csv"
     station_ids = set(
         pd.read_csv(csv_file, usecols=["station_id"], dtype=str)["station_id"]
     )
