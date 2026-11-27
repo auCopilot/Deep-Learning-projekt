@@ -11,128 +11,222 @@ BASE_DIR = Path(
 METADATA_FILE = BASE_DIR / "metadata.json"
 OUTPUT_FILE = BASE_DIR / "selected_stations.json"
 
-PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure"]
+PARAMETERS = [
+    "temp_dry",
+    "humidity",
+    "wind_speed",
+    "pressure",
+    "wind_dir"
+]
+
 COUNTRY = "DNK"
-
 REQUIRE_ALL_PARAMETERS = True
-
-# Bornholm exclusion boundaries
-BORNHOLM_LON_MIN = 14.65
-BORNHOLM_LON_MAX = 15.25
-
-BORNHOLM_LAT_MIN = 54.95
-BORNHOLM_LAT_MAX = 55.35
 
 # ======================================================================
 
-PARAMETERS = list(dict.fromkeys(PARAMETERS))
+
+# ---------------- 1. Excluded geographical areas ----------------
+
+ISLAND_BOUNDS = {
+    "Bornholm": {
+        "longitude": (14.65, 15.25),
+        "latitude": (54.95, 55.35),
+    },
+    "Anholt": {
+        "longitude": (11.50, 11.70),
+        "latitude": (56.65, 56.75),
+    },
+}
 
 
-# ---------------- 1. Read metadata ----------------
+def get_excluded_island(longitude, latitude):
 
-with METADATA_FILE.open("r", encoding="utf-8") as file:
-    metadata_features = json.load(file)["features"]
+    for island, bounds in ISLAND_BOUNDS.items():
+
+        lon_min, lon_max = bounds["longitude"]
+        lat_min, lat_max = bounds["latitude"]
+
+        if (
+            lon_min <= longitude <= lon_max
+            and lat_min <= latitude <= lat_max
+        ):
+            return island
+
+    return None
 
 
-# ---------------- 2. Exclude Bornholm ----------------
+# ---------------- 2. Load metadata ----------------
 
-def is_bornholm(feature):
-
-    coordinates = feature.get("geometry", {}).get("coordinates")
-
-    if not coordinates or len(coordinates) < 2:
-        return False
-
-    longitude, latitude = coordinates[:2]
-
-    return (
-        BORNHOLM_LON_MIN <= longitude <= BORNHOLM_LON_MAX
-        and BORNHOLM_LAT_MIN <= latitude <= BORNHOLM_LAT_MAX
+if not METADATA_FILE.exists():
+    raise FileNotFoundError(
+        f"Metadata file not found: {METADATA_FILE}"
     )
 
+with METADATA_FILE.open("r", encoding="utf-8") as file:
+    metadata = json.load(file)
 
-# Identify stations located on Bornholm
-excluded_stations = {
-    feature["properties"]["stationId"]
-    for feature in metadata_features
-    if is_bornholm(feature)
-}
+features = metadata["features"]
 
-# Remove Bornholm stations from metadata
-features_without_bornholm = [
-    feature
-    for feature in metadata_features
-    if not is_bornholm(feature)
-]
-
-print(f"Excluded {len(excluded_stations)} Bornholm stations")
+print(f"Loaded {len(features):,} metadata features")
 
 
-# ---------------- 3. Find stations ----------------
+# ---------------- 3. Initialize station collections ----------------
 
 stations_by_param = {
-    param: {
-        feature["properties"]["stationId"]
-        for feature in features_without_bornholm
-        if feature["properties"].get("country") == COUNTRY
-        and param in feature["properties"].get("parameterId", [])
-    }
-    for param in PARAMETERS
+    parameter: set()
+    for parameter in PARAMETERS
+}
+
+station_coordinates = {}
+
+excluded_stations = {
+    island: set()
+    for island in ISLAND_BOUNDS
 }
 
 
-# ---------------- 4. Apply station requirements ----------------
+# ---------------- 4. Extract stations and coordinates ----------------
 
-print("\nStations found:")
+for feature in features:
 
-for param, stations in stations_by_param.items():
-    print(f"{param}: {len(stations)} stations")
+    properties = feature.get("properties", {})
+    geometry = feature.get("geometry") or {}
 
+    station_id = properties.get("stationId")
+    country = properties.get("country")
+
+    # Only Danish stations
+    if country != COUNTRY:
+        continue
+
+    if station_id is None:
+        continue
+
+    station_id = str(station_id)
+
+    # Get coordinates
+    coordinates = geometry.get("coordinates")
+
+    if not coordinates or len(coordinates) < 2:
+        continue
+
+    longitude = float(coordinates[0])
+    latitude = float(coordinates[1])
+
+    # Exclude Bornholm and Anholt
+    excluded_island = get_excluded_island(
+        longitude,
+        latitude
+    )
+
+    if excluded_island is not None:
+        excluded_stations[excluded_island].add(station_id)
+        continue
+
+    # IMPORTANT:
+    # parameterId is a LIST in your metadata.json
+    parameter_ids = properties.get("parameterId", [])
+
+    # Handle both list and single-string formats
+    if isinstance(parameter_ids, str):
+        parameter_ids = [parameter_ids]
+
+    # Add station to each parameter it measures
+    for parameter in PARAMETERS:
+
+        if parameter in parameter_ids:
+            stations_by_param[parameter].add(station_id)
+
+    # Save station coordinates
+    station_coordinates[station_id] = {
+        "longitude": longitude,
+        "latitude": latitude,
+    }
+
+
+# ---------------- 5. Select stations ----------------
+
+print("\nStations after geographical filtering:")
+
+for parameter in PARAMETERS:
+    print(
+        f"{parameter}: "
+        f"{len(stations_by_param[parameter])} stations"
+    )
 
 if REQUIRE_ALL_PARAMETERS:
 
-    # Keep only stations measuring every parameter
-    common_stations = set.intersection(*stations_by_param.values())
+    selected_ids = set.intersection(
+        *(stations_by_param[p] for p in PARAMETERS)
+    )
 
-    if not common_stations:
-        raise SystemExit("No station measures all parameters.")
+else:
 
-    stations_by_param = {
-        param: common_stations
-        for param in PARAMETERS
-    }
-
-    print(
-        f"\nStations measuring all parameters: "
-        f"{len(common_stations)}"
+    selected_ids = set.union(
+        *(stations_by_param[p] for p in PARAMETERS)
     )
 
 
-# ---------------- 5. Prepare output ----------------
+# Keep only selected stations
+stations_by_param = {
+    parameter: sorted(
+        stations_by_param[parameter] & selected_ids
+    )
+    for parameter in PARAMETERS
+}
 
-output = {
-    "country": COUNTRY,
-    "parameters": PARAMETERS,
-    "require_all_parameters": REQUIRE_ALL_PARAMETERS,
-    "excluded_regions": ["Bornholm"],
-    "excluded_station_count": len(excluded_stations),
-    "stations_by_param": {
-        param: sorted(stations)
-        for param, stations in stations_by_param.items()
-    }
+# Keep coordinates only for selected stations
+station_coordinates = {
+    station_id: station_coordinates[station_id]
+    for station_id in sorted(selected_ids)
+    if station_id in station_coordinates
 }
 
 
-# ---------------- 6. Save station list ----------------
+# ---------------- 6. Print exclusion summary ----------------
+
+print("\nExcluded stations:")
+
+for island, station_ids in excluded_stations.items():
+    print(f"{island}: {len(station_ids)} stations")
+
+excluded_station_ids = set.union(
+    *(stations for stations in excluded_stations.values())
+)
+
+print(
+    f"Total unique excluded stations: "
+    f"{len(excluded_station_ids)}"
+)
+
+
+# ---------------- 7. Create output ----------------
+
+output_data = {
+    "country": COUNTRY,
+    "parameters": PARAMETERS,
+    "require_all_parameters": REQUIRE_ALL_PARAMETERS,
+
+    "excluded_regions": list(ISLAND_BOUNDS.keys()),
+    "excluded_station_count": len(excluded_station_ids),
+
+    "stations_by_param": stations_by_param,
+    "station_coordinates": station_coordinates,
+}
+
+
+# ---------------- 8. Save JSON ----------------
 
 with OUTPUT_FILE.open("w", encoding="utf-8") as file:
-    json.dump(output, file, indent=4)
+    json.dump(output_data, file, indent=4)
 
-total_stations = len(set.union(*stations_by_param.values()))
+print("\nSelection completed!")
+print("------------------------------")
 
-print("\nStation selection completed!")
-print(f"Total selected stations: {total_stations}")
-print(f"Parameters: {PARAMETERS}")
-print(f"Country: {COUNTRY}")
-print(f"Bornholm excluded: Yes")
-print(f"Saved to: {OUTPUT_FILE}")
+for parameter, stations in stations_by_param.items():
+    print(f"{parameter}: {len(stations)} stations")
+
+print(f"\nTotal selected stations: {len(selected_ids)}")
+print(f"Stations with coordinates: {len(station_coordinates)}")
+
+print(f"\nSaved to:\n{OUTPUT_FILE}")
