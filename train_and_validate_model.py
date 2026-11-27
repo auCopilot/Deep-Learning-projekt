@@ -1,4 +1,3 @@
-
 from train import train
 from validate import validate
 from PARAMETERS import *
@@ -15,7 +14,11 @@ import os
 model = create_model_instance(PARAMS)
 
 ### TRAINING AND VALIDATION SETUP LIKE WEEK 4 EXERCISES ###
+# 
+
 # Convert data to PyTorch tensors
+
+
 X = torch.tensor(
     train_data[["x", "y"]].to_numpy(),
     dtype=torch.float32
@@ -56,6 +59,8 @@ print(f"Validation dataset contains {len(val_dataset)} samples")
 train_losses = []
 
 val_losses = []
+
+# Initialize best loss as infinite
 best_val_loss = np.inf
 
 
@@ -75,31 +80,38 @@ if not os.path.exists('Model'):
 if os.path.exists(f'Model/Run{RUN}'):
     raise FileExistsError(f'Model/Run{RUN} already exists, specify new run')
 
-
-
 # Check if already trained model exsist in directory
-if not os.path.exists("best_model.pth"):
+for t in range(EPOCHS):
+    print(f"Epoch {t + 1}\n-------------------------------")
+    train_loss = train(train_dataloader, model, optimizer)
+    print("Validating")
 
-    for t in range(EPOCHS):
-        print(f"Epoch {t + 1}\n-------------------------------")
-        train_loss = train(train_dataloader, model, optimizer)
-        print("Validating")
+    val_loss = validate(val_dataloader, model)
+    val_losses.append(val_loss)
 
-        val_loss = validate(val_dataloader, model)
-        val_losses.append(val_loss)
+    train_losses.append(train_loss)
+    val_losses.append(val_loss)
+    # Check validation losses, if better, set consecutive to 0
+    if val_loss < best_val_loss:
+        best_val_loss = val_loss
+        consecutive = 0
+        # Save the best model's parameters
+        torch.save(model.state_dict(), f"Model/Run{RUN}/best_model.pth")
 
-        train_losses.append(train_loss)
-        val_losses.append(val_loss)
-        # Check validation losses, if better, set consecutive to 0
-        if val_loss < best_val_loss:
-            best_val_loss = val_loss
-            consecutive = 0
-            # Save the best model's parameters
-            torch.save(model.state_dict(), "best_model.pth")
+    else:
+        consecutive += 1
+        if consecutive >= PATIENCE:
+            print("Early Stopping")
+            break
 
-        else:
-            consecutive += 1
-            if consecutive >= patience:
-                print("Early Stopping")
-                break
-    print("Done!")
+# Save training and validation losses
+losses_df = pd.DataFrame({
+    "epoch": range(1, len(train_losses) + 1),
+    "train_loss": train_losses,
+    "val_loss": val_losses[-len(train_losses):]
+})
+
+losses_df.to_csv(f"Model/Run{RUN}/losses.csv", index=False)
+
+print(f"Losses saved to Model/Run{RUN}/losses.csv")
+print("Done!")

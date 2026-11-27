@@ -12,9 +12,21 @@ RUN = 1
 LEARNING_RATE = 0.001
 EPOCHS = 100
 BATCH_SIZE = 32
+SHUFFLE = True
 TRAIN_VALIDATION_SPLIT = (0.9,0.1)
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+PATIENCE = 10  # Number of epochs to wait for improvement before early stopping
+
+PREDICT_HOURS = 10
+
+### DMI ###
+# Features we need for prediction
+DMI_DATA = 'Data/DMI/data.csv'
+FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
+
+### EUMETSAT ###
+EUMETSAT_DATA = 'Data/EUMESAT/data.csv'
 
 
 ### LSTM Parameters ###
