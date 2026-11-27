@@ -22,16 +22,53 @@ LSTM_INPUT_SIZE = None
 LSTM_HIDDEN_SIZE = None
 LSTM_NUM_LAYERS = None
 
-### ConvLSTM Parameters ###
-CONV_LSTM_INPUT_CHANNELS = None
-CONV_HIDDEN_SIZE = None
-CONV_NUM_LAYERS = None
-CONV_LSTM_PADDING = None
+### EUMETSATConv Parameters ###
+CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE = 1
+CONV_EMBEDDING_SIZE = None
+
+# Block 1
+CONV1_INPUT_CHANNELS = None
+CONV1_OUTPUT_CHANNELS = 32
+CONV1_KERNEL_SIZE = 3
+CONV1_STRIDE = 1
+CONV1_PADDING = 1
+
+CONV1_MAXPOOL_KERNEL_SIZE = 2
+CONV1_MAXPOOL_STRIDE = 2
+
+# Block 2
+CONV2_INPUT_CHANNELS = CONV1_OUTPUT_CHANNELS
+CONV2_OUTPUT_CHANNELS = 64
+CONV2_KERNEL_SIZE = 3
+CONV2_STRIDE = 1
+CONV2_PADDING = 1
+
+CONV2_MAXPOOL_KERNEL_SIZE = 2
+CONV2_MAXPOOL_STRIDE = 2
+
+# Global average pooling layer
+CONV_GLOBAL_POOL = {"output_size" : CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE}
+
+#Projection Layer
+CONV_PROJECTION = {"in_features" : CONV2_OUTPUT_CHANNELS * CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE**2,
+                   "out_features" : CONV_EMBEDDING_SIZE}
 # Compress satellite images
-CONV_LSTM_IMAGE_SIZE = (None, None)
+CONV_IMAGE_SIZE = (None, None)
 
-CONV_LAYER_1 = {"input_channels" : CONV_LSTM_INPUT_CHANNELS,
-                "padding" : CONV_LSTM_PADDING,
+CONV_LAYER_1 = {"in_channels" : CONV1_INPUT_CHANNELS,
+                "out_channels" : CONV1_OUTPUT_CHANNELS,
+                "kernel_size" : CONV1_KERNEL_SIZE,
+                "stride" : CONV1_STRIDE,
+                "padding" : CONV1_PADDING,
                 }
+CONV_LAYER_1_POOL = {"kernel_size" : CONV1_MAXPOOL_KERNEL_SIZE,
+                     "stride" : CONV1_MAXPOOL_STRIDE}
 
-
+CONV_LAYER_2 = {"in_channels" : CONV2_INPUT_CHANNELS,
+                "out_channels" : CONV2_OUTPUT_CHANNELS,
+                "kernel_size" : CONV2_KERNEL_SIZE,
+                "stride" : CONV2_STRIDE,
+                "padding" : CONV2_PADDING,
+                }
+CONV_LAYER_2_POOL = {"kernel_size" : CONV2_MAXPOOL_KERNEL_SIZE,
+                     "stride" : CONV2_MAXPOOL_STRIDE}
