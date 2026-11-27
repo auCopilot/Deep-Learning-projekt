@@ -9,7 +9,7 @@ class EUMETSAT_CNN(nn.Module):
     Encodes EUMETSAT satellite images into a fixed-size embedding to be used in the multimodal model.
     All layer sizes are specified in PARAMETERS.py.
 
-    Input:  (batch_size, CONV1_INPUT_CHANNELS, H, W)
+    Input:  (batch_size, CONV1_INPUT_CHANNELS, height, width)
     Output: (batch_size, CONV_EMBEDDING_SIZE)
     """
     def __init__(self):

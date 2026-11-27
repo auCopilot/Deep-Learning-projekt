@@ -1,6 +1,8 @@
 """Model of the LSTM for the DMI data branch"""
 import torch.nn as nn
 
+from PARAMETERS import DMI_LSTM_PARAMS
+
 ## LSTM for the DMI data branch
 class DMI_LSTM(nn.Module):
     """
@@ -13,18 +15,10 @@ class DMI_LSTM(nn.Module):
     as input 
     and outputs a fixed-size embedding.
     """
-    def __init__(self, input_size, hidden_size, num_layers):
+    def __init__(self):
         super().__init__()
-        self.lstm =nn.LSTM(
-            # We have 4 features: temp_dry, wind_speed, wind_direction, and humidity
-            input_size = input_size,
-            # Dimension size of the hidden state
-            hidden_size = hidden_size,
-            # Number of LSTM layers
-            num_layers = num_layers,
-            # input shape (batch, T, features)
-            batch_first = True
-            )
+        self.lstm =nn.LSTM(**DMI_LSTM_PARAMS, batch_first=True)  #batch_first=True ensures input shape is (batch, seq, feature)
+           
 
     def forward(self, x):
         # Pass the input through the LSTM layer

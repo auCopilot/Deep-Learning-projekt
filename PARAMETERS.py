@@ -17,10 +17,15 @@ LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-### LSTM Parameters ###
-LSTM_INPUT_SIZE = None
-LSTM_HIDDEN_SIZE = None
-LSTM_NUM_LAYERS = None
+### DMI LSTM Parameters ###
+DMI_LSTM_INPUT_SIZE = None
+DMI_LSTM_HIDDEN_SIZE = None
+DMI_LSTM_NUM_LAYERS = None
+DMI_LSTM_PARAMS = {
+    "input_size" : DMI_LSTM_INPUT_SIZE,
+    "hidden_size" : DMI_LSTM_HIDDEN_SIZE,
+    "num_layers" : DMI_LSTM_NUM_LAYERS
+}
 
 ### EUMETSATConv Parameters ###
 CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE = 1
@@ -72,3 +77,15 @@ CONV_LAYER_2 = {"in_channels" : CONV2_INPUT_CHANNELS,
                 }
 CONV_LAYER_2_POOL = {"kernel_size" : CONV2_MAXPOOL_KERNEL_SIZE,
                      "stride" : CONV2_MAXPOOL_STRIDE}
+
+
+### EUMETSAT LSTM Parameters###
+EUMETSAT_CNN_LSTM_INPUT_SIZE = CONV_EMBEDDING_SIZE
+EUMETSAT_CNN_LSTM_HIDDEN_SIZE = None
+EUMETSAT_CNN_LSTM_NUM_LAYERS = None
+
+EUMETSAT_LSTM_PARAMS = {
+    "input_size" : EUMETSAT_CNN_LSTM_INPUT_SIZE,
+    "hidden_size" : EUMETSAT_CNN_LSTM_HIDDEN_SIZE,
+    "num_layers" : EUMETSAT_CNN_LSTM_NUM_LAYERS
+}
