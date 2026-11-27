@@ -1,13 +1,11 @@
 
 import json
+import pandas as pd
 from pathlib import Path
 
 # ============================== Settings ==============================
 
-BASE_DIR = Path(
-    "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/DMI"
-)
-
+BASE_DIR = Path(__file__).parent / "Data" / "DMI"
 METADATA_FILE = BASE_DIR / "metadata.json"
 OUTPUT_FILE = BASE_DIR / "selected_stations.json"
 
@@ -21,6 +19,7 @@ PARAMETERS = [
 
 COUNTRY = "DNK"
 REQUIRE_ALL_PARAMETERS = True
+YEARS = [2024, 2025, 2026]
 
 # ======================================================================
 
@@ -167,6 +166,23 @@ else:
     )
 
 
+# ---------------- 5b. Keep only stations with data in every year ----------------
+
+stations_per_year = []
+
+for year in YEARS:
+    csv_file = BASE_DIR / f"danish_temp_dry_humidity_wind_speed_pressure_raw_{year}_allparams.csv"
+    station_ids = set(
+        pd.read_csv(csv_file, usecols=["station_id"], dtype=str)["station_id"]
+    )
+    stations_per_year.append(station_ids)
+    print(f"{year}: {len(station_ids)} stations with data")
+
+stations_in_all_years = set.intersection(*stations_per_year)
+selected_ids &= stations_in_all_years
+
+print(f"\nStations with data in all of {YEARS}: {len(selected_ids)}")
+
 # Keep only selected stations
 stations_by_param = {
     parameter: sorted(
@@ -181,6 +197,7 @@ station_coordinates = {
     for station_id in sorted(selected_ids)
     if station_id in station_coordinates
 }
+
 
 
 # ---------------- 6. Print exclusion summary ----------------

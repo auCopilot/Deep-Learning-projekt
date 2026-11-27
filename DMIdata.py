@@ -7,11 +7,9 @@ from tqdm import tqdm
 
 # ============================== Settings ==============================
 
-year = 2025
+year = 2026
 
-BASE_DIR = Path(
-    "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/DMI"
-)
+BASE_DIR = Path(__file__).parent / "Data" / "DMI"
 
 DATA_DIR = BASE_DIR / str(year)
 STATION_FILE = BASE_DIR / "selected_stations.json"
