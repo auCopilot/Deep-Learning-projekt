@@ -2,8 +2,10 @@
 """
 One file to specify parameters for each script in project
 """
+from torch.utils.data import Dataset
 import numpy as np
 import pandas as pd
+from sklearn.model_selection import train_test_split
 import torch
 from torch import nn
 
@@ -18,15 +20,21 @@ LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 PATIENCE = 10  # Number of epochs to wait for improvement before early stopping
 
+# Number of hours we predict ahead - defines the output of dense network
 PREDICT_HOURS = 10
 
 ### DMI ###
 # Features we need for prediction
 DMI_DATA = 'Data/DMI/data.csv'
-FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
 
-### EUMETSAT ###
 EUMETSAT_DATA = 'Data/EUMESAT/data.csv'
+FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
+TARGET_COLUMNS = [
+    f"target_{hour}"
+    for hour in range(1, PREDICT_HOURS + 1)
+]
+
+
 
 
 ### DMI LSTM Parameters ###
