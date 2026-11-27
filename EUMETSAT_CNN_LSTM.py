@@ -1,8 +1,5 @@
-import torch
-import torch.nn as nn
-
 from EUMETSAT_CNN import EUMETSAT_CNN
-from PARAMETERS import EUMETSAT_LSTM_PARAMS
+from PARAMETERS import *
 
 class EUMETSAT_CNN_LSTM(nn.Module):
     '''
