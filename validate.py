@@ -9,16 +9,15 @@ def validate(val_dataloader, model):
 
     with torch.no_grad():
 
-        for batch, (timestamps, images, weather, station_ids, labels) in enumerate(val_dataloader):
+        for batch, (timestamps, images, weather, labels) in enumerate(val_dataloader):
 
             # Move inputs and targets to device
             images = images.to(DEVICE)
             weather = weather.to(DEVICE)
-            station_ids = station_ids.to(DEVICE, dtype=torch.long)
             labels = labels.to(DEVICE)
 
             # Forward pass
-            pred = model(images, weather, station_ids)
+            pred = model(images, weather)
 
             # Check output dimensions
             if pred.shape != labels.shape:

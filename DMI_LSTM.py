@@ -10,8 +10,10 @@ class DMI_LSTM(nn.Module):
     - wind speed
     - wind direction
     - humidity 
-    as input 
-    and outputs a fixed-size embedding.
+    as input for all locations and outputs a fixed-size embedding.
+
+    Input: (batch_size, sequence_length, DMI_LSTM_INPUT_SIZE)
+    Output: (batch_size, DMI_LSTM_HIDDEN_SIZE)
     """
     def __init__(self):
         super().__init__()
