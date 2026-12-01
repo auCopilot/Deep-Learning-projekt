@@ -208,6 +208,9 @@ class WeatherDataset(Dataset):
 DMI_dataset = pd.read_csv(DMI_DATA)
 EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
 
+DMI_dataset["timestamp"] = pd.to_datetime(DMI_dataset["timestamp"])
+EUMETSAT_dataset["timestamp"] = pd.to_datetime(EUMETSAT_dataset["timestamp"])
+
 # Merge on timestamp
 print("Merging DMI and EUMETSAT datasets... \n")
 X = DMI_dataset.merge(EUMETSAT_dataset,
@@ -215,47 +218,103 @@ X = DMI_dataset.merge(EUMETSAT_dataset,
                       how = "left",
                       validate="many_to_one")
 
+X["timestamp"] = pd.to_datetime(X["timestamp"])
+
 # Sort chronologically
 X = X.sort_values("timestamp").reset_index(drop=True)
-
 # --------------------------------------------------
 # GENERATE TARGETS
 # --------------------------------------------------
 
-X["timestamp"] = pd.to_datetime(X["timestamp"])
-
-# Generate future temperature targets
+# Sort by station and timestamp
 X = X.sort_values(
     ["station_id", "timestamp"]
 ).reset_index(drop=True)
 
-for hour in range(1, PREDICT_HOURS + 1):
+# Check that observations are exactly one hour apart
+time_diffs = X.groupby("station_id")["timestamp"].diff().dropna()
 
+if not (time_diffs == pd.Timedelta(hours=1)).all():
+    raise ValueError(
+        "Some stations do not have continuous hourly observations."
+    )
+
+# Generate future temperature targets
+for hour in range(1, PREDICT_HOURS + 1):
     X[f"target_{hour}"] = (
         X.groupby("station_id")["temp_dry"].shift(-hour)
     )
 
-# Split to train and validation set
-X = X.dropna(subset=TARGET_COLUMNS).reset_index(drop=True)
-# Get unique timestamps
-timestamps = X["timestamp"].unique()
+# IMPORTANT:
+# Do not drop rows with missing targets here.
+# They may still be needed as historical weather observations.
+
+
+# --------------------------------------------------
+# CREATE FULL DATASET
+# --------------------------------------------------
+
+full_dataset = WeatherDataset(
+    X,
+    FEATURE_COLUMNS,
+    TARGET_COLUMNS,
+    HISTORY_HOURS
+)
+
+
+# --------------------------------------------------
+# SPLIT INTO TRAINING AND VALIDATION
+# --------------------------------------------------
+
+# Use only timestamps that the Dataset considers valid
+timestamps = sorted(full_dataset.timestamps)
 
 train_timestamps, val_timestamps = train_test_split(
     timestamps,
     test_size=TRAIN_VALIDATION_SPLIT[1],
-    random_state=0,
     shuffle=False
 )
 
-train_data = X[X["timestamp"].isin(train_timestamps)].copy()
-val_data = X[X["timestamp"].isin(val_timestamps)].copy()
+# Avoid training samples whose future targets overlap
+# the validation period.
+val_start = val_timestamps[0]
 
-# Converto to pytroch datasets
+train_timestamps = [
+    t for t in train_timestamps
+    if t + pd.Timedelta(hours=PREDICT_HOURS) < val_start
+]
 
-train_dataset = WeatherDataset(train_data, FEATURE_COLUMNS, TARGET_COLUMNS, HISTORY_HOURS)
-val_dataset = WeatherDataset(val_data, FEATURE_COLUMNS, TARGET_COLUMNS, HISTORY_HOURS)
+# Convert timestamps to sets for quick lookup
+train_timestamp_set = set(train_timestamps)
+val_timestamp_set = set(val_timestamps)
 
-# Create dataloadersa
+# Find the corresponding indices in the full dataset
+train_indices = [
+    i for i, t in enumerate(full_dataset.timestamps)
+    if t in train_timestamp_set
+]
+
+val_indices = [
+    i for i, t in enumerate(full_dataset.timestamps)
+    if t in val_timestamp_set
+]
+
+# Create subsets referencing the same full dataset
+train_dataset = torch.utils.data.Subset(
+    full_dataset,
+    train_indices
+)
+
+val_dataset = torch.utils.data.Subset(
+    full_dataset,
+    val_indices
+)
+
+
+# --------------------------------------------------
+# CREATE DATALOADERS
+# --------------------------------------------------
+
 train_dataloader = DataLoader(
     train_dataset,
     batch_size=BATCH_SIZE,
@@ -267,3 +326,6 @@ val_dataloader = DataLoader(
     batch_size=BATCH_SIZE,
     shuffle=False
 )
+
+print(f"Training samples: {len(train_dataset)}")
+print(f"Validation samples: {len(val_dataset)}")
