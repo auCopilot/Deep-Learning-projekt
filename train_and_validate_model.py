@@ -29,13 +29,12 @@ optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE) # EDUCATED GU
 print()
 print("Starting Training...")
 
-# Check if "Model" dir exists, if not create it
-if not os.path.exists('Model'):
-    os.makedirs('Model')
 
 # Create folder for RUN #, if it already exists, abort training
 if os.path.exists(f'Model/Run{RUN}'):
     raise FileExistsError(f'Model/Run{RUN} already exists, specify new run')
+
+os.makedirs(f'Model/Run{RUN}')
 
 # Check if already trained model exsist in directory
 for t in range(EPOCHS):

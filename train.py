@@ -1,29 +1,56 @@
-"""Modify this training code to fit the model in model.py"""
+import torch
 from PARAMETERS import LOSS_FUNCTION, DEVICE
 
 
 def train(dataloader, model, optimizer):
-    size = len(dataloader.dataset)
+
     model.train()
-    total_loss, correct = 0, 0  # Track the total loss for the epoch
 
-    for batch, (X, y) in enumerate(dataloader):
-        X, y = X.to(DEVICE), y.to(DEVICE)
+    total_loss = 0.0
+    total_samples = 0
 
-        # Compute prediction error
-        pred = model(X)
-        loss = LOSS_FUNCTION(pred, y)
-        total_loss += loss.item()  # Accumulate loss
+    for batch, (timestamps, images, weather, station_ids, labels) in enumerate(dataloader):
+
+        # Move inputs and targets to device
+        images = images.to(DEVICE)
+        weather = weather.to(DEVICE)
+        station_ids = station_ids.to(DEVICE, dtype=torch.long)
+        labels = labels.to(DEVICE)
+
+        # Reset gradients
+        optimizer.zero_grad()
+
+        # Forward pass
+        pred = model(images, weather, station_ids)
+
+        # Check output dimensions
+        if pred.shape != labels.shape:
+            raise ValueError(
+                f"Prediction shape {pred.shape} does not match "
+                f"target shape {labels.shape}"
+            )
+
+        # Calculate loss
+        loss = LOSS_FUNCTION(pred, labels)
 
         # Backpropagation
         loss.backward()
         optimizer.step()
-        optimizer.zero_grad()
+
+        # Accumulate loss
+        batch_size = labels.shape[0]
+        total_loss += loss.item() * batch_size
+        total_samples += batch_size
 
         if batch % 100 == 0:
-            loss, current = loss.item(), (batch + 1) * len(X)
-            print(f"loss: {loss:>7f}  [{current:>5d}/{size:>5d}]")
-    avg_loss = total_loss / len(dataloader)  # Calculate average loss for the epoch
+            print(
+                f"Loss: {loss.item():.6f} "
+                f"[{total_samples}/{len(dataloader.dataset)}]"
+            )
 
-    print(f"Train loss: {avg_loss:>7f}")
+    # Average loss across all samples
+    avg_loss = total_loss / total_samples
+
+    print(f"Train loss: {avg_loss:.6f}")
+
     return avg_loss
