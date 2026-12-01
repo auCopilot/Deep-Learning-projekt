@@ -34,6 +34,65 @@ TARGET_COLUMNS = [
     for hour in range(1, PREDICT_HOURS + 1)
 ]
 
+# DMI station selection
+DMI_COUNTRY = "DNK"
+DMI_PARAMETERS = FEATURE_COLUMNS
+DMI_REQUIRE_ALL_PARAMETERS = True
+DMI_EXCLUDED_REGIONS = ["Bornholm", "Anholt"]
+DMI_EXCLUDED_STATION_COUNT = 6
+
+# Stations that report all DMI_PARAMETERS (identical for every parameter)
+DMI_STATIONS = [
+    "06019", "06030", "06031", "06032", "06041", "06049", "06056", "06058",
+    "06060", "06065", "06066", "06068", "06070", "06072", "06073", "06080",
+    "06081", "06082", "06096", "06102", "06104", "06108", "06109", "06110",
+    "06116", "06118", "06119", "06120", "06123", "06124", "06126", "06135",
+    "06138", "06141", "06143", "06147", "06149", "06151", "06188",
+]
+DMI_STATIONS_BY_PARAM = {param: list(DMI_STATIONS) for param in DMI_PARAMETERS}
+
+DMI_STATION_COORDINATES = {
+    "06019": {"longitude": 8.6412,  "latitude": 56.93},
+    "06030": {"longitude": 9.8505,  "latitude": 57.0963},
+    "06031": {"longitude": 9.9527,  "latitude": 57.1852},
+    "06032": {"longitude": 10.3349, "latitude": 57.3828},
+    "06041": {"longitude": 10.6316, "latitude": 57.7364},
+    "06049": {"longitude": 10.0929, "latitude": 56.5604},
+    "06056": {"longitude": 8.6705,  "latitude": 56.383},
+    "06058": {"longitude": 8.1413,  "latitude": 56.0072},
+    "06060": {"longitude": 9.1138,  "latitude": 56.2935},
+    "06065": {"longitude": 9.5067,  "latitude": 56.7558},
+    "06066": {"longitude": 8.3538,  "latitude": 55.9912},
+    "06068": {"longitude": 9.1811,  "latitude": 56.0939},
+    "06070": {"longitude": 10.6254, "latitude": 56.3083},
+    "06072": {"longitude": 10.1272, "latitude": 56.3027},
+    "06073": {"longitude": 10.5135, "latitude": 56.0955},
+    "06080": {"longitude": 8.5626,  "latitude": 55.5281},
+    "06081": {"longitude": 8.0828,  "latitude": 55.5575},
+    "06082": {"longitude": 8.6242,  "latitude": 55.9591},
+    "06096": {"longitude": 8.5599,  "latitude": 55.1904},
+    "06102": {"longitude": 9.7872,  "latitude": 55.868},
+    "06104": {"longitude": 9.1674,  "latitude": 55.7379},
+    "06108": {"longitude": 9.3338,  "latitude": 55.4376},
+    "06109": {"longitude": 9.1124,  "latitude": 55.4715},
+    "06110": {"longitude": 9.2634,  "latitude": 55.2251},
+    "06116": {"longitude": 9.1284,  "latitude": 54.8977},
+    "06118": {"longitude": 9.793,   "latitude": 54.9616},
+    "06119": {"longitude": 9.988,   "latitude": 54.8528},
+    "06120": {"longitude": 10.3304, "latitude": 55.4748},
+    "06123": {"longitude": 9.8882,  "latitude": 55.2444},
+    "06124": {"longitude": 10.5693, "latitude": 55.0144},
+    "06126": {"longitude": 10.4398, "latitude": 55.3088},
+    "06135": {"longitude": 11.3879, "latitude": 55.3224},
+    "06138": {"longitude": 10.9939, "latitude": 54.8205},
+    "06141": {"longitude": 11.3292, "latitude": 54.8275},
+    "06143": {"longitude": 11.4451, "latitude": 54.6977},
+    "06147": {"longitude": 12.1841, "latitude": 54.879},
+    "06149": {"longitude": 11.9435, "latitude": 54.5687},
+    "06151": {"longitude": 11.1348, "latitude": 55.1593},
+    "06188": {"longitude": 12.4121, "latitude": 55.8764},
+}
+
 
 
 

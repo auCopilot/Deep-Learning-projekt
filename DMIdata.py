@@ -18,6 +18,14 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+from PARAMETERS import (
+    DMI_COUNTRY,
+    DMI_PARAMETERS,
+    DMI_REQUIRE_ALL_PARAMETERS,
+    DMI_STATIONS_BY_PARAM,
+    DMI_STATION_COORDINATES,
+)
+
 try:
     import orjson  # pip install orjson
 
@@ -35,7 +43,11 @@ BASE_DIR = Path(
 )
 
 DATA_DIR = BASE_DIR / str(year)
-STATION_FILE = BASE_DIR / "selected_stations.json"
+
+PARAMETERS = DMI_PARAMETERS
+COUNTRY = DMI_COUNTRY
+
+
 
 PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
 COUNTRY = "DNK"
@@ -68,27 +80,15 @@ PARAM_DTYPE = pd.CategoricalDtype(PARAMETERS)
 # ============================== Helper functions ==============================
 
 def load_selected_stations():
-    """Load selected station IDs and coordinates from selected_stations.json."""
-
-    if not STATION_FILE.exists():
-        raise FileNotFoundError(
-            f"Selected station file not found: {STATION_FILE}"
-        )
-
-    with STATION_FILE.open("r", encoding="utf-8") as file:
-        station_data = json.load(file)
-
-    stations_by_param = station_data.get("stations_by_param", {})
+    """Get selected station IDs and coordinates from parameters.py."""
 
     selected_by_param = {
-        parameter: set(
-            map(str, stations_by_param.get(parameter, []))
-        )
+        parameter: set(map(str, DMI_STATIONS_BY_PARAM.get(parameter, [])))
         for parameter in PARAMETERS
     }
 
     # Use the intersection if all parameters are required.
-    if station_data.get("require_all_parameters", True):
+    if DMI_REQUIRE_ALL_PARAMETERS:
         selected_ids = set.intersection(
             *(selected_by_param[p] for p in PARAMETERS)
         )
@@ -97,15 +97,12 @@ def load_selected_stations():
             *(selected_by_param[p] for p in PARAMETERS)
         )
 
-    # Load coordinates for selected stations.
-    coordinates = station_data.get("station_coordinates", {})
-
     station_coordinates = {
         str(station_id): {
             "longitude": float(values["longitude"]),
             "latitude": float(values["latitude"]),
         }
-        for station_id, values in coordinates.items()
+        for station_id, values in DMI_STATION_COORDINATES.items()
         if str(station_id) in selected_ids
         and values.get("longitude") is not None
         and values.get("latitude") is not None
@@ -116,14 +113,13 @@ def load_selected_stations():
     if missing_coordinates:
         print(
             f"Warning: {len(missing_coordinates)} selected stations "
-            "have no coordinates in selected_stations.json."
+            "have no coordinates in parameters.py."
         )
 
     print(f"Selected stations: {len(selected_ids)}")
     print(f"Stations with coordinates: {len(station_coordinates)}")
 
-    return selected_ids, station_coordinates, station_data
-
+    return selected_ids, station_coordinates
 
 def read_geojson_features(file_path):
     """
@@ -326,24 +322,6 @@ def extract_measurements(selected_ids):
     return df, found_coordinates
 
 
-# ------------------------------ Coordinates ------------------------------
-
-def update_station_coordinates(station_data, found_coordinates):
-    """Update selected_stations.json with coordinates found in measurements."""
-
-    updated_coordinates = (
-        station_data.get("station_coordinates", {}).copy()
-    )
-    updated_coordinates.update(found_coordinates)
-
-    station_data["station_coordinates"] = updated_coordinates
-
-    with STATION_FILE.open("w", encoding="utf-8") as file:
-        json.dump(station_data, file, indent=4)
-
-    print(f"Updated station coordinates in: {STATION_FILE}")
-
-
 def add_coordinates(frame, station_coordinates):
     """Attach lon/lat via a per-category lookup (vectorised, no merge)."""
 
@@ -514,23 +492,16 @@ def main():
         f"{MIN_OBSERVATIONS}"
     )
 
-    # 1. Load selected stations and coordinates.
-    selected_ids, station_coordinates, station_data = (
-        load_selected_stations()
-    )
+       # 1. Load selected stations and coordinates.
+    selected_ids, station_coordinates = load_selected_stations()
 
     # 2. Extract raw measurements (parallel).
     df, found_coordinates = extract_measurements(selected_ids)
 
-    # 3. Update the shared station file.
-    update_station_coordinates(station_data, found_coordinates)
+    # (old step 3, update_station_coordinates, is removed)
 
     # Measurement coordinates take precedence, saved ones are the fallback.
     all_coordinates = {**station_coordinates, **found_coordinates}
-
-    # 4. Create wide-format raw data.
-    wide = create_wide_data(df, all_coordinates)
-    del df
 
     print(f"\nRaw wide-format rows: {len(wide):,}")
 
