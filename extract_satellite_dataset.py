@@ -21,8 +21,8 @@ WMS_URL = "https://view.eumetsat.int/geoserver/wms"
 LAYER = "mtg_fd:rgb_geocolour"
 
 START = "2025-01-01 00:00"   # UTC
-END = "2025-12-31 23:50"     # UTC
-STEP = "10min"
+END = "2025-01-31 23:59"     # UTC
+STEP = "60min"
 
 # Square area around Denmark (about 460 x 460 km): lon_min, lat_min, lon_max, lat_max
 BBOX = (7.79, 54.03, 15.21, 58.17)
@@ -32,7 +32,7 @@ OUT_DIR = Path("/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/EUMET
 IMAGE_DIR = OUT_DIR / "images"
 CSV_FILE = OUT_DIR / "satellite_images.csv"
 
-MAX_IMAGES = 2            # max NEW images per run. Use None to download everything left
+MAX_IMAGES = 1000            # max NEW images per run. Use None to download everything left
 MAX_WORKERS = 4              # parallel downloads
 
 

@@ -27,21 +27,8 @@ PREDICT_HOURS = 10
 # Features we need for prediction
 DMI_DATA = 'Data/DMI/data.csv'
 
-EUMETSAT_DATA = 'Data/EUMESAT/data.csv'
 FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
-N_LOCATIONS = None  # set when data cleaning is done
-DMI_N_FEATURES = len(FEATURE_COLUMNS)
-TARGET_COLUMNS = [
-    f"target_{hour}"
-    for hour in range(1, PREDICT_HOURS + 1)
-]
-
-# DMI station selection
-DMI_COUNTRY = "DNK"
 DMI_PARAMETERS = FEATURE_COLUMNS
-DMI_REQUIRE_ALL_PARAMETERS = True
-DMI_EXCLUDED_REGIONS = ["Bornholm", "Anholt"]
-DMI_EXCLUDED_STATION_COUNT = 6
 
 # Stations that report all DMI_PARAMETERS (identical for every parameter)
 DMI_STATIONS = [
@@ -52,6 +39,7 @@ DMI_STATIONS = [
     "06138", "06141", "06143", "06147", "06149", "06151", "06188",
 ]
 DMI_STATIONS_BY_PARAM = {param: list(DMI_STATIONS) for param in DMI_PARAMETERS}
+
 
 DMI_STATION_COORDINATES = {
     "06019": {"longitude": 8.6412,  "latitude": 56.93},
@@ -95,6 +83,19 @@ DMI_STATION_COORDINATES = {
     "06188": {"longitude": 12.4121, "latitude": 55.8764},
 }
 
+EUMETSAT_DATA = 'Data/EUMESAT/data.csv'
+N_LOCATIONS = len(DMI_STATIONS)  
+DMI_N_FEATURES = len(FEATURE_COLUMNS)
+TARGET_COLUMNS = [
+    f"target_{hour}"
+    for hour in range(1, PREDICT_HOURS + 1)
+]
+
+# DMI station selection
+DMI_COUNTRY = "DNK"
+DMI_REQUIRE_ALL_PARAMETERS = True
+DMI_EXCLUDED_REGIONS = ["Bornholm", "Anholt"]
+DMI_EXCLUDED_STATION_COUNT = 6
 
 
 
@@ -172,7 +173,11 @@ EUMETSAT_LSTM_PARAMS = {
 }
 
 ### FC model Parameters ###
-FC_INPUT_SIZE = DMI_LSTM_HIDDEN_SIZE + EUMETSAT_CNN_LSTM_HIDDEN_SIZE
+
+DMI_LSTM_HIDDEN_SIZE = 64 # Placeholder 
+EUMETSAT_CNN_LSTM_HIDDEN_SIZE = 64 # Placeholder
+
+FC_INPUT_SIZE = DMI_LSTM_HIDDEN_SIZE + EUMETSAT_CNN_LSTM_HIDDEN_SIZE   
 FC_HIDDEN_SIZE_1 = None
 FC_OUT_FEATURES = N_LOCATIONS * PREDICT_HOURS
 FC_LAYER_1 = {
