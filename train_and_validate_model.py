@@ -2,13 +2,10 @@ from train import train
 from validate import validate
 from PARAMETERS import *
 import os
-
-
-# TO BE IMPLEMENTED
-# from model import create_model_instance
+from model import FullModel
 
 # CREATE MODEL INSTANCE
-model = create_model_instance(PARAMS)
+model = FullModel()
 
 from dataloader import val_dataloader, train_dataloader
 
