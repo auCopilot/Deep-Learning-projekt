@@ -39,7 +39,7 @@ except ImportError:
 year = 2024
 
 BASE_DIR = Path(
-    "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/DMI"
+    "Data/DMI"
 )
 
 DATA_DIR = BASE_DIR / str(year)
