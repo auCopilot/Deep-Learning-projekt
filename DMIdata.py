@@ -36,7 +36,7 @@ except ImportError:
 
 # ============================== Settings ==============================
 
-year = 2024
+year = 2026
 
 BASE_DIR = Path("Data/DMI")
 
@@ -51,7 +51,7 @@ PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
 COUNTRY = "DNK"
 
 # Hourly aggregation:
-# Each interval is [HH:00, next HH:00), timestamped at HH:30 UTC.
+# Each interval is [HH:00, next HH:00), timestamped at end of interval (next HH:00) UTC.
 TIME_INTERVAL = "1h"
 MIN_OBSERVATIONS = 3
 
@@ -270,7 +270,10 @@ def extract_measurements(selected_ids):
             f"Year data folder not found: {DATA_DIR}"
         )
 
-    files = sorted(DATA_DIR.rglob(FILE_PATTERN))
+    files = sorted(
+        p for p in DATA_DIR.rglob(FILE_PATTERN)
+        if not p.name.startswith("._")
+    )
 
     if not files:
         raise FileNotFoundError(
@@ -387,7 +390,7 @@ def create_wide_data(df, station_coordinates):
     ]
 
 
-def create_hourly_data(wide, station_coordinates):
+def create_hourly_data(wide, station_coordinates, station_ids):
     """
     Create hourly averages for each station.
 
@@ -396,8 +399,8 @@ def create_hourly_data(wide, station_coordinates):
         11:00 <= observation < 12:00
 
     Timestamps:
-        10:30
-        11:30
+        11:00
+        12:00
 
     Each parameter is averaged independently and requires at least
     MIN_OBSERVATIONS non-missing observations within that hour.
@@ -440,14 +443,38 @@ def create_hourly_data(wide, station_coordinates):
         hourly_counts >= MIN_OBSERVATIONS
     )
 
-    # Remove station-hours where all parameters failed the minimum count.
-    hourly_means = hourly_means.dropna(how="all")
+    # Model-friendly wind direction: unit vector of the circular mean.
+    wind_rad = np.deg2rad(hourly_means["wind_dir"])
+    hourly_means["wind_dir_sin"] = np.sin(wind_rad)
+    hourly_means["wind_dir_cos"] = np.cos(wind_rad)
 
+    # Build a complete grid: every selected station x every hour of the year.
+    # Missing station-hours become NaN rows instead of being dropped.
+    end = min(
+        pd.Timestamp(f"{year}-12-31 23:00", tz="UTC"),
+        wide["observed"].max().floor(TIME_INTERVAL),
+    )
+
+    hours = pd.date_range(
+        pd.Timestamp(f"{year}-01-01 00:00", tz="UTC"),
+        end,
+        freq=TIME_INTERVAL,
+    )
+    full_index = pd.MultiIndex.from_product(
+        [sorted(station_ids), hours],
+        names=["station_id", "observed"],
+    )
+    hourly_means = hourly_means.reindex(full_index)
     hourly = hourly_means.reset_index()
 
-    # Assign the timestamp to the middle of the hour.
+    # reindex turned station_id into plain strings; add_coordinates needs a category.
+    hourly["station_id"] = hourly["station_id"].astype(
+        pd.CategoricalDtype(sorted(station_ids))
+    )
+
+    # Assign the timestamp to end of interval.
     hourly["observed"] = (
-        hourly["observed"] + pd.Timedelta(minutes=30)
+        hourly["observed"] + pd.Timedelta(TIME_INTERVAL)
     )
 
     hourly = add_coordinates(hourly, station_coordinates)
@@ -459,6 +486,8 @@ def create_hourly_data(wide, station_coordinates):
             "longitude",
             "latitude",
             *PARAMETERS,
+            "wind_dir_sin",
+            "wind_dir_cos",
         ]
     ]
 
@@ -519,8 +548,9 @@ def main():
         print(f"Raw dataset saved to:\n{RAW_OUTPUT_FILE}")
 
     # 5. Create hourly averages.
-    hourly = create_hourly_data(wide, all_coordinates)
-
+    hourly = create_hourly_data(wide, all_coordinates, selected_ids)
+    # The dataloader merges DMI and EUMETSAT data on a column named "timestamp"
+    hourly = hourly.rename(columns={"observed": "timestamp"})
     # 6. Save hourly dataset.
     hourly.to_csv(
         HOURLY_OUTPUT_FILE,
@@ -529,8 +559,14 @@ def main():
 
     print(f"\nHourly dataset saved to:\n{HOURLY_OUTPUT_FILE}")
 
-    print("\nFinished.")
+    print("\nShare missing per parameter:")
+    print(hourly[[*PARAMETERS, "wind_dir_sin", "wind_dir_cos"]].isna().mean().round(3))
 
+    r = hourly["wind_dir_sin"] ** 2 + hourly["wind_dir_cos"] ** 2
+    print(f"sin² + cos² range: {r.min():.6f} – {r.max():.6f}")
+
+    print("\nFinished.")
+    
 
 if __name__ == "__main__":
     main()

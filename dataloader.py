@@ -108,6 +108,12 @@ class WeatherDataset(Dataset):
             .apply(lambda group: group.notna().all().all())
         )
 
+        # Timestamps where every station has every input feature
+        input_complete = (
+            self.data[self.feature_columns].notna().all(axis=1)
+            .groupby(self.data["timestamp"]).all()
+        )
+
         # Keep timestamps with sufficient historical data
         available_timestamps = set(self.groups.keys())
 
@@ -137,7 +143,13 @@ class WeatherDataset(Dataset):
                 for t in history_timestamps
             )
 
-            if history_exists and targets_exist and images_exist:
+            # Check that no historical input value is missing
+            inputs_exist = all(
+                input_complete.get(t, False)
+                for t in history_timestamps
+            )
+
+            if history_exists and targets_exist and images_exist and inputs_exist:
                 self.timestamps.append(timestamp)
 
     def __len__(self):
@@ -170,6 +182,9 @@ class WeatherDataset(Dataset):
 
         weather_array = history[self.feature_columns].to_numpy()
 
+        # Normalise with training statistics (from the split in the main script)
+        weather_array = (weather_array - self.feature_mean) / self.feature_std
+
         weather = torch.tensor(
             weather_array.reshape(
                 N,
@@ -200,23 +215,34 @@ class WeatherDataset(Dataset):
             timestamp.isoformat(),
             images,
             weather,
-            station_ids,
             labels
         )
 
 # Load data
-DMI_dataset = pd.read_csv(DMI_DATA)
+DMI_dataset = pd.concat(
+    [pd.read_csv(path, dtype={"station_id": str}) for path in DMI_DATA],
+    ignore_index=True,
+)
 EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
+# img_file paths ("images/...png") are relative to this folder
+image_root = Path(EUMETSAT_IMAGE_ROOT)
+EUMETSAT_dataset["img_file"] = EUMETSAT_dataset["img_file"].map(
+    lambda f: str(image_root / f)
+)
+print("First image exists:", Path(EUMETSAT_dataset["img_file"].iloc[0]).exists())
 
-DMI_dataset["timestamp"] = pd.to_datetime(DMI_dataset["timestamp"])
-EUMETSAT_dataset["timestamp"] = pd.to_datetime(EUMETSAT_dataset["timestamp"])
+DMI_dataset["timestamp"] = pd.to_datetime(DMI_dataset["timestamp"], utc = True)
+EUMETSAT_dataset["timestamp"] = pd.to_datetime(EUMETSAT_dataset["timestamp"], utc = True)
 
+print(EUMETSAT_dataset["timestamp"].min(), EUMETSAT_dataset["timestamp"].max(), len(EUMETSAT_dataset))
 # Merge on timestamp
 print("Merging DMI and EUMETSAT datasets... \n")
 X = DMI_dataset.merge(EUMETSAT_dataset,
                       on= "timestamp",
                       how = "left",
                       validate="many_to_one")
+
+print(f"Rows without satellite image: {X['img_file'].isna().mean():.3f}")
 
 X["timestamp"] = pd.to_datetime(X["timestamp"])
 
@@ -284,6 +310,17 @@ train_timestamps = [
     if t + pd.Timedelta(hours=PREDICT_HOURS) < val_start
 ]
 
+# Normalisation statistics for the input features, from the training period only
+train_rows = X["timestamp"] < val_start
+feature_mean = X.loc[train_rows, FEATURE_COLUMNS].mean()
+feature_std = X.loc[train_rows, FEATURE_COLUMNS].std()
+
+full_dataset.feature_mean = feature_mean.to_numpy()
+full_dataset.feature_std = feature_std.to_numpy()
+
+print("Feature mean (train):\n", feature_mean.round(2))
+print("Feature std (train):\n", feature_std.round(2))
+
 # Convert timestamps to sets for quick lookup
 train_timestamp_set = set(train_timestamps)
 val_timestamp_set = set(val_timestamps)
@@ -329,3 +366,6 @@ val_dataloader = DataLoader(
 
 print(f"Training samples: {len(train_dataset)}")
 print(f"Validation samples: {len(val_dataset)}")
+
+_, _, w, _ = full_dataset[train_indices[0]]
+print(torch.isnan(w).any().item(), round(w.mean().item(), 2), round(w.std().item(), 2))

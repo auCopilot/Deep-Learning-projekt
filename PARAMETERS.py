@@ -8,6 +8,7 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 import torch
 from torch import nn
+from pathlib import Path
 
 ### Training and Validation Parameters ###
 RUN = 1
@@ -26,10 +27,17 @@ PREDICT_HOURS = 10
 
 ### DMI ###
 # Features we need for prediction
-DMI_DATA = 'Data/DMI/data.csv'
+DMI_YEARS = [2025, 2026]
+DMI_DATA = [
+    f"Data/DMI/danish_temp_dry_humidity_wind_speed_pressure_wind_dir_hourly_{year}_allparams.csv"
+    for year in DMI_YEARS
+]
 
-FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
-DMI_PARAMETERS = FEATURE_COLUMNS
+# Raw parameters that DMIdata.py reads from the DMI files
+DMI_PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
+
+# Model input features (wind direction as sin/cos)
+FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
 
 # Stations that report all DMI_PARAMETERS (identical for every parameter)
 DMI_STATIONS = [
@@ -84,7 +92,8 @@ DMI_STATION_COORDINATES = {
     "06188": {"longitude": 12.4121, "latitude": 55.8764},
 }
 
-EUMETSAT_DATA = 'Data/EUMETSAT/data.csv'
+EUMETSAT_DATA = 'Data/EUMETView/satellite_images.csv'
+EUMETSAT_IMAGE_ROOT = 'Data/EUMETView'
 N_LOCATIONS = len(DMI_STATIONS)  
 DMI_N_FEATURES = len(FEATURE_COLUMNS)
 TARGET_COLUMNS = [
