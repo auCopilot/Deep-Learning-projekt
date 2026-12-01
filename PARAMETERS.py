@@ -13,14 +13,15 @@ from torch import nn
 
 ### Training and Validation Parameters ###
 RUN = 1
-LEARNING_RATE = 0.001
+LEARNING_RATE = 0.01
 EPOCHS = 100
-BATCH_SIZE = 32
+BATCH_SIZE = 4
 SHUFFLE = True
 TRAIN_VALIDATION_SPLIT = (0.9,0.1)
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 PATIENCE = 10  # Number of epochs to wait for improvement before early stopping
+HISTORY_HOURS = 24
 
 # Number of hours we predict ahead - defines the output of dense network
 PREDICT_HOURS = 10
@@ -143,7 +144,7 @@ CONV_GLOBAL_POOL = {"output_size" : CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE}
 CONV_PROJECTION = {"in_features" : CONV2_OUTPUT_CHANNELS * CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE**2,
                    "out_features" : CONV_EMBEDDING_SIZE}
 # Compress satellite images
-CONV_IMAGE_SIZE = (None, None)
+CONV_IMAGE_SIZE = (224, 224)
 
 CONV_LAYER_1 = {"in_channels" : CONV1_INPUT_CHANNELS,
                 "out_channels" : CONV1_OUTPUT_CHANNELS,
