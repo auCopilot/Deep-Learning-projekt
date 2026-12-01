@@ -6,7 +6,7 @@ class FullyConnectedModel(nn.Module):
     and outputs a predicted temperature value for each hour up to PREDICT_HOURS for all locations in the dataset.
 
     Input: (batch_size, DMI_LSTM_HIDDEN_SIZE + EUMETSAT_LSTM_HIDDEN_SIZE)
-    Output: (batch_size, PREDICT_HOURS)
+    Output: (batch_size, N_LOCATIONS, PREDICT_HOURS)
     """
 
     def __init__(self):
