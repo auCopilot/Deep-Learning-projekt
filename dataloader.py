@@ -1,46 +1,189 @@
+from sklearn.model_selection import train_test_split
+from torch.utils.data import DataLoader
 from PARAMETERS import *
+from torchvision import transforms
+from PIL import Image
+
+image_transform = transforms.Compose([
+    transforms.Resize((224, 224)),
+    transforms.ToTensor(),
+])
+
+def decode_image(path):
+    image = Image.open(path).convert("RGB")
+    image = image_transform(image)
+    return image
 
 class WeatherDataset(Dataset):
+    """
+    PyTorch Dataset for multimodal weather forecasting using DMI weather
+    station observations and EUMETSAT satellite imagery.
 
-    def __init__(self, data, feature_columns, target_columns):
+    Each sample represents one prediction timestamp and contains:
+      - A sequence of historical satellite images.
+      - Historical weather observations for all weather stations.
+      - Station IDs identifying the weather stations.
+      - Future temperature targets for each weather station.
 
-        self.data = data
+    Args:
+        data (pd.DataFrame):
+            Preprocessed hourly dataset containing weather observations,
+            satellite image file paths, station IDs, timestamps, and
+            precomputed future temperature targets.
+
+        sample_timestamps (list):
+            Timestamps to use as prediction samples. Each timestamp
+            represents the time at which the forecast is made.
+
+        feature_columns (list[str]):
+            Names of the columns containing historical weather features,
+            e.g. ["temp_dry", "humidity", "wind_speed", "pressure"].
+
+        target_columns (list[str]):
+            Names of the columns containing future temperature targets,
+            e.g. ["target_1", "target_2", ..., "target_10"].
+
+        history_hours (int):
+            Number of historical hourly observations to include for each
+            weather station and satellite image sequence.
+
+    Returns:
+        tuple:
+            A sample containing:
+
+            - timestamp (str):
+                Prediction timestamp.
+
+            - images (torch.Tensor):
+                Historical satellite images with shape
+                [T, C, H, W], where T is the number of historical
+                images, C is the number of image channels, and H and W
+                are the image height and width.
+
+            - weather (torch.Tensor):
+                Historical weather observations with shape
+                [N, T, F], where N is the number of weather stations,
+                T is the number of historical observations, and F is
+                the number of weather features.
+
+            - station_ids (numpy.ndarray):
+                Station identifiers with shape [N].
+
+            - labels (torch.Tensor):
+                Future temperature targets with shape [N, P], where
+                P is the number of prediction hours.
+
+    """
+    def __init__(
+        self,
+        data,
+        sample_timestamps,
+        feature_columns,
+        target_columns,
+        history_hours
+    ):
+
+        self.data = data.copy()
+
         self.feature_columns = feature_columns
         self.target_columns = target_columns
+        self.history_hours = history_hours
 
-        # One sample per timestamp
-        self.timestamps = sorted(data["timestamp"].unique())
+        self.timestamps = sorted(sample_timestamps)
+
+        # Group observations by timestamp
+        self.groups = {
+            timestamp: group.sort_values("station_id")
+            for timestamp, group in data.groupby("timestamp")
+        }
+
+        # Index for historical weather lookup
+        self.history_data = (
+            data.set_index(["station_id", "timestamp"])
+                .sort_index()
+        )
+
+        # Image paths indexed by timestamp
+        self.image_paths = (
+            data.groupby("timestamp")["img_file"]
+                .first()
+                .to_dict()
+        )
 
     def __len__(self):
         return len(self.timestamps)
 
     def __getitem__(self, idx):
+
         timestamp = self.timestamps[idx]
 
-        group = self.data[
-            self.data["timestamp"] == timestamp
-            ].sort_values("station_id")
+        # Get stations at prediction timestamp
+        group = self.groups[timestamp]
 
-        # Satellite image
-        image_path = group["image_path"].iloc[0]
-        image = decode_image(image_path)
+        station_ids = group["station_id"].to_numpy()
 
-        # Weather features
+        # --------------------------------
+        # HISTORICAL WEATHER
+        # --------------------------------
+
+        history_timestamps = pd.date_range(
+            end=timestamp,
+            periods=self.history_hours,
+            freq="h"
+        )
+
+        history_index = pd.MultiIndex.from_product(
+            [station_ids, history_timestamps],
+            names=["station_id", "timestamp"]
+        )
+
+        history = self.history_data.reindex(history_index)
+
+        weather_array = history[
+            self.feature_columns
+        ].to_numpy()
+
+        weather_array = weather_array.reshape(
+            len(station_ids),
+            self.history_hours,
+            len(self.feature_columns)
+        )
+
         weather = torch.tensor(
-            group[self.feature_columns].to_numpy(),
+            weather_array,
             dtype=torch.float32
         )
 
-        # Station IDs
-        station_ids = group["station_id"].to_numpy()
+        # --------------------------------
+        # HISTORICAL SATELLITE IMAGES
+        # --------------------------------
 
-        # Future temperature labels
+        image_paths = [
+            self.image_paths[t]
+            for t in history_timestamps
+        ]
+
+        images = torch.stack([
+            decode_image(path)
+            for path in image_paths
+        ])
+
+        # --------------------------------
+        # TARGETS
+        # --------------------------------
+
         labels = torch.tensor(
             group[self.target_columns].to_numpy(),
             dtype=torch.float32
         )
 
-        return timestamp, image, weather, station_ids, labels
+        return (
+            timestamp.isoformat(),
+            images,
+            weather,
+            station_ids,
+            labels
+        )
 
 # Load data
 DMI_dataset = pd.read_csv(DMI_DATA)
