@@ -38,9 +38,7 @@ except ImportError:
 
 year = 2024
 
-BASE_DIR = Path(
-    "Data/DMI"
-)
+BASE_DIR = Path("Data/DMI")
 
 DATA_DIR = BASE_DIR / str(year)
 
@@ -322,6 +320,7 @@ def extract_measurements(selected_ids):
     return df, found_coordinates
 
 
+
 def add_coordinates(frame, station_coordinates):
     """Attach lon/lat via a per-category lookup (vectorised, no merge)."""
 
@@ -492,16 +491,21 @@ def main():
         f"{MIN_OBSERVATIONS}"
     )
 
-       # 1. Load selected stations and coordinates.
+    # 1. Load selected stations and coordinates.
     selected_ids, station_coordinates = load_selected_stations()
 
     # 2. Extract raw measurements (parallel).
     df, found_coordinates = extract_measurements(selected_ids)
 
-    # (old step 3, update_station_coordinates, is removed)
+    # Measurement coordinates take precedence, saved ones are the fallback.
+    all_coordinates = {**station_coordinates, **found_coordinates}
 
     # Measurement coordinates take precedence, saved ones are the fallback.
     all_coordinates = {**station_coordinates, **found_coordinates}
+
+    # 4. Create wide-format raw data.
+    wide = create_wide_data(df, all_coordinates)
+    del df
 
     print(f"\nRaw wide-format rows: {len(wide):,}")
 
