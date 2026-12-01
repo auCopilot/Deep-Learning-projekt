@@ -15,31 +15,32 @@ class WeatherDataset(Dataset):
         return len(self.timestamps)
 
     def __getitem__(self, idx):
-
         timestamp = self.timestamps[idx]
 
-        # Get all stations at this timestamp
         group = self.data[
             self.data["timestamp"] == timestamp
-        ].sort_values("station_id")
+            ].sort_values("station_id")
 
-        # Load the corresponding satellite image once
+        # Satellite image
         image_path = group["image_path"].iloc[0]
         image = decode_image(image_path)
 
-        # Extract meteorological features
+        # Weather features
         weather = torch.tensor(
             group[self.feature_columns].to_numpy(),
             dtype=torch.float32
         )
 
-        # Extract future temperature labels
+        # Station IDs
+        station_ids = group["station_id"].to_numpy()
+
+        # Future temperature labels
         labels = torch.tensor(
             group[self.target_columns].to_numpy(),
             dtype=torch.float32
         )
 
-        return image, weather, labels
+        return timestamp, image, weather, station_ids, labels
 
 # Load data
 DMI_dataset = pd.read_csv(DMI_DATA)
