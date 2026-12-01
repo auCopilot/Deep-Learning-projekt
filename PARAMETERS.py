@@ -150,7 +150,7 @@ CONV_GLOBAL_POOL = {"output_size" : CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE}
 CONV_PROJECTION = {"in_features" : CONV2_OUTPUT_CHANNELS * CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE**2,
                    "out_features" : CONV_EMBEDDING_SIZE}
 # Compress satellite images
-CONV_IMAGE_SIZE = (224, 224)
+CONV_IMAGE_SIZE = (256, 256)
 
 CONV_LAYER_1 = {"in_channels" : CONV1_INPUT_CHANNELS,
                 "out_channels" : CONV1_OUTPUT_CHANNELS,
