@@ -1,155 +1,66 @@
-# ============================================================
-# IMPORTS
-# ============================================================
-from torch.utils.data import Dataset, DataLoader, Subset
+from sklearn.model_selection import train_test_split
+from torch.utils.data import DataLoader
+from PARAMETERS import *
 from torchvision import transforms
 from PIL import Image
-from PARAMETERS import *
-
-
-# ============================================================
-# IMAGE TRANSFORMATIONS
-# ============================================================
 
 image_transform = transforms.Compose([
     transforms.Resize(CONV_IMAGE_SIZE),
     transforms.ToTensor(),
 ])
 
-
 def decode_image(path):
-    with Image.open(path) as image:
-        return image_transform(image.convert("RGB"))
+    image = Image.open(path).convert("RGB")
+    image = image_transform(image)
+    return image
 
+import pandas as pd
+import torch
+from torch.utils.data import Dataset
 
-# ============================================================
-# LOAD DMI AND EUMETSAT DATA
-# ============================================================
-
-print("Loading DMI data...")
-DMI_dataset = pd.read_csv(DMI_DATA)
-
-print("Loading EUMETSAT data...")
-EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
-
-
-# Convert timestamps to UTC datetime
-DMI_dataset["timestamp"] = pd.to_datetime(
-    DMI_dataset["timestamp"], utc=True
-)
-
-EUMETSAT_dataset["timestamp"] = pd.to_datetime(
-    EUMETSAT_dataset["timestamp"], utc=True
-)
-
-
-# ============================================================
-# GENERATE FUTURE TEMPERATURE TARGETS
-# ============================================================
-
-DMI_dataset = DMI_dataset.sort_values(
-    ["station_id", "timestamp"]
-).reset_index(drop=True)
-
-# Generate future targets BEFORE merging
-for hour in range(1, PREDICT_HOURS + 1):
-    DMI_dataset[f"target_{hour}"] = (
-        DMI_dataset.groupby("station_id")["temp_dry"]
-        .shift(-hour)
-    )
-
-
-# ============================================================
-# PREPARE EUMETSAT DATA
-# ============================================================
-
-print("Preparing EUMETSAT satellite images...")
-
-EUMETSAT_images = EUMETSAT_dataset[
-    ["timestamp", "img_file"]
-].copy()
-
-# Remove missing image paths
-EUMETSAT_images = EUMETSAT_images.dropna(
-    subset=["img_file"]
-)
-
-# Remove empty paths
-EUMETSAT_images = EUMETSAT_images[
-    EUMETSAT_images["img_file"].str.strip() != ""
-]
-
-# Remove duplicate records
-EUMETSAT_images = EUMETSAT_images.drop_duplicates()
-
-# Rename timestamp to preserve the actual satellite timestamp
-EUMETSAT_images = EUMETSAT_images.rename(
-    columns={"timestamp": "satellite_timestamp"}
-)
-
-# Sort chronologically
-EUMETSAT_images = EUMETSAT_images.sort_values(
-    "satellite_timestamp"
-).reset_index(drop=True)
-
-
-# ============================================================
-# MATCH DMI WITH NEAREST SATELLITE IMAGE
-# ============================================================
-
-print("Matching DMI observations with satellite images...")
-
-DMI_sorted = DMI_dataset.sort_values(
-    "timestamp"
-).reset_index(drop=True)
-
-X = pd.merge_asof(
-    DMI_sorted,
-    EUMETSAT_images,
-    left_on="timestamp",
-    right_on="satellite_timestamp",
-    direction="nearest",
-    tolerance=pd.Timedelta(minutes=30)
-)
-
-# Remove DMI observations without a matching satellite image
-X = X.dropna(subset=["img_file"]).copy()
-
-# Calculate time difference between DMI and satellite observations
-X["image_offset_minutes"] = (
-    X["satellite_timestamp"] - X["timestamp"]
-).dt.total_seconds() / 60
-
-# Sort chronologically
-X = X.sort_values(
-    ["station_id", "timestamp"]
-).reset_index(drop=True)
-
-
-# ============================================================
-# MERGE STATISTICS
-# ============================================================
-
-original_timestamps = DMI_dataset["timestamp"].nunique()
-matched_timestamps = X["timestamp"].nunique()
-
-print("\nMerge completed!")
-
-print(f"Original DMI timestamps: {original_timestamps}")
-print(f"Matched timestamps: {matched_timestamps}")
-print(f"Removed timestamps: {original_timestamps - matched_timestamps}")
-
-print(
-    f"Retained: "
-    f"{matched_timestamps / original_timestamps * 100:.2f}%"
-)
-
-print(
-    f"Average image time difference: "
-    f"{X['image_offset_minutes'].abs().mean():.2f} minutes"
-)
 
 class WeatherDataset(Dataset):
+    """
+    PyTorch Dataset for multimodal weather forecasting using DMI weather
+    station observations and EUMETSAT satellite imagery.
+
+    The dataset automatically determines valid prediction timestamps
+    from the provided DataFrame.
+
+    Args:
+        data (pd.DataFrame):
+            Preprocessed hourly dataset containing timestamps, station IDs,
+            weather observations, satellite image paths, and future
+            temperature targets.
+
+        feature_columns (list[str]):
+            Columns containing historical weather features.
+
+        target_columns (list[str]):
+            Columns containing future temperature targets.
+
+        history_hours (int):
+            Number of historical hourly observations to include.
+
+    Returns:
+        tuple:
+            - timestamp (str): Prediction timestamp.
+            - images (torch.Tensor): Satellite image sequence,
+              shape [T, C, H, W].
+            - weather (torch.Tensor): Historical weather observations,
+              shape [N, T, F].
+            - station_ids (numpy.ndarray): Station identifiers,
+              shape [N].
+            - labels (torch.Tensor): Future temperature targets,
+              shape [N, P].
+
+    Dimensions:
+        T: Number of historical hours.
+        N: Number of weather stations.
+        F: Number of weather features.
+        P: Number of prediction hours.
+        C, H, W: Image channels, height, and width.
+    """
 
     def __init__(
         self,
@@ -158,103 +69,124 @@ class WeatherDataset(Dataset):
         target_columns,
         history_hours
     ):
-
         self.data = data.copy()
         self.feature_columns = feature_columns
         self.target_columns = target_columns
         self.history_hours = history_hours
 
-        self.station_ids = np.sort(
-            self.data["station_id"].unique()
+        # Ensure timestamps are datetime objects
+        self.data["timestamp"] = pd.to_datetime(self.data["timestamp"])
+
+        # Sort data chronologically
+        self.data = self.data.sort_values(
+            ["timestamp", "station_id"]
         )
 
-        # Group weather observations by timestamp
+        # Group data by timestamp
         self.groups = {
-            t: group.set_index("station_id").reindex(self.station_ids)
-            for t, group in self.data.groupby("timestamp")
+            timestamp: group
+            for timestamp, group in self.data.groupby("timestamp")
         }
 
-        # Index weather data by station and timestamp
+        # Index weather observations by station and timestamp
         self.history_data = (
             self.data
             .set_index(["station_id", "timestamp"])
             .sort_index()
         )
 
-        # One satellite image per timestamp
+        # Get satellite image paths
         self.image_paths = (
             self.data.groupby("timestamp")["img_file"]
             .first()
             .to_dict()
         )
 
-        # Find usable prediction timestamps
+        # Automatically identify timestamps with complete targets
+        target_complete = (
+            self.data.groupby("timestamp")[self.target_columns]
+            .apply(lambda group: group.notna().all().all())
+        )
+
+        # Timestamps where every station has every input feature
+        input_complete = (
+            self.data[self.feature_columns].notna().all(axis=1)
+            .groupby(self.data["timestamp"]).all()
+        )
+
+        # Keep timestamps with sufficient historical data
+        available_timestamps = set(self.groups.keys())
+
         self.timestamps = []
 
-        for t, group in self.groups.items():
+        for timestamp in sorted(self.groups.keys()):
 
-            # Historical timestamps
-            history_times = pd.date_range(
-                end=t,
+            history_timestamps = pd.date_range(
+                end=timestamp,
                 periods=self.history_hours,
                 freq="h"
             )
 
-            # Every historical hour must have an image
-            if not all(
-                ht in self.image_paths
-                for ht in history_times
-            ):
-                continue
-
-            # Future temperature targets must exist
-            targets = group[self.target_columns].to_numpy(
-                dtype=np.float32
+            # Check that all historical timestamps exist
+            history_exists = all(
+                t in available_timestamps
+                for t in history_timestamps
             )
 
-            if not np.isfinite(targets).all():
-                continue
+            # Check that all future targets exist
+            targets_exist = target_complete.loc[timestamp]
 
-            self.timestamps.append(t)
+            # Check that all historical satellite images exist
+            images_exist = all(
+                t in self.image_paths
+                and pd.notna(self.image_paths[t])
+                for t in history_timestamps
+            )
 
-        self.timestamps.sort()
+            # Check that no historical input value is missing
+            inputs_exist = all(
+                input_complete.get(t, False)
+                for t in history_timestamps
+            )
 
-        print(
-            f"Valid prediction timestamps: {len(self.timestamps)}"
-        )
+            if history_exists and targets_exist and images_exist and inputs_exist:
+                self.timestamps.append(timestamp)
 
     def __len__(self):
         return len(self.timestamps)
 
     def __getitem__(self, idx):
 
-        t = self.timestamps[idx]
+        timestamp = self.timestamps[idx]
 
-        group = self.groups[t]
+        # Get current timestamp data
+        group = self.groups[timestamp]
 
-        N = len(self.station_ids)
+        station_ids = group["station_id"].to_numpy()
+        N = len(station_ids)
 
-        # ----------------------------------------------------
-        # WEATHER HISTORY
-        # ----------------------------------------------------
-
-        history_times = pd.date_range(
-            end=t,
+        # Get historical timestamps
+        history_timestamps = pd.date_range(
+            end=timestamp,
             periods=self.history_hours,
             freq="h"
         )
 
+        # Retrieve historical weather observations for every station
         history_index = pd.MultiIndex.from_product(
-            [self.station_ids, history_times],
+            [station_ids, history_timestamps],
             names=["station_id", "timestamp"]
         )
 
         history = self.history_data.reindex(history_index)
 
+        weather_array = history[self.feature_columns].to_numpy()
+
+        # Normalise with training statistics (from the split in the main script)
+        weather_array = (weather_array - self.feature_mean) / self.feature_std
+
         weather = torch.tensor(
-            history[self.feature_columns].to_numpy(
-                dtype=np.float32
-            ).reshape(
+            weather_array.reshape(
                 N,
                 self.history_hours,
                 len(self.feature_columns)
@@ -262,13 +194,10 @@ class WeatherDataset(Dataset):
             dtype=torch.float32
         )
 
-        # ----------------------------------------------------
-        # SATELLITE IMAGE HISTORY
-        # ----------------------------------------------------
-
+        # Load historical satellite images
         image_paths = [
-            self.image_paths[ht]
-            for ht in history_times
+            self.image_paths[t]
+            for t in history_timestamps
         ]
 
         images = torch.stack([
@@ -276,36 +205,80 @@ class WeatherDataset(Dataset):
             for path in image_paths
         ])
 
-        # ----------------------------------------------------
-        # FUTURE TEMPERATURE TARGETS
-        # ----------------------------------------------------
-
+        # Retrieve future temperature targets
         labels = torch.tensor(
-            group[self.target_columns].to_numpy(
-                dtype=np.float32
-            ),
+            group[self.target_columns].to_numpy(),
             dtype=torch.float32
         )
 
-        station_ids = torch.as_tensor(
-            pd.to_numeric(
-                pd.Series(self.station_ids)
-            ).to_numpy(dtype=np.int64),
-            dtype=torch.long
-        )
-
         return (
-            t.isoformat(),
+            timestamp.isoformat(),
             images,
             weather,
-            station_ids,
             labels
         )
 
+# Load data
+DMI_dataset = pd.concat(
+    [pd.read_csv(path, dtype={"station_id": str}) for path in DMI_DATA],
+    ignore_index=True,
+)
+EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
+# img_file paths ("images/...png") are relative to this folder
+image_root = Path(EUMETSAT_IMAGE_ROOT)
+EUMETSAT_dataset["img_file"] = EUMETSAT_dataset["img_file"].map(
+    lambda f: str(image_root / f)
+)
+print("First image exists:", Path(EUMETSAT_dataset["img_file"].iloc[0]).exists())
 
-# ============================================================
-# CREATE DATASET
-# ============================================================
+DMI_dataset["timestamp"] = pd.to_datetime(DMI_dataset["timestamp"], utc = True)
+EUMETSAT_dataset["timestamp"] = pd.to_datetime(EUMETSAT_dataset["timestamp"], utc = True)
+
+print(EUMETSAT_dataset["timestamp"].min(), EUMETSAT_dataset["timestamp"].max(), len(EUMETSAT_dataset))
+# Merge on timestamp
+print("Merging DMI and EUMETSAT datasets... \n")
+X = DMI_dataset.merge(EUMETSAT_dataset,
+                      on= "timestamp",
+                      how = "left",
+                      validate="many_to_one")
+
+print(f"Rows without satellite image: {X['img_file'].isna().mean():.3f}")
+
+X["timestamp"] = pd.to_datetime(X["timestamp"])
+
+# Sort chronologically
+X = X.sort_values("timestamp").reset_index(drop=True)
+# --------------------------------------------------
+# GENERATE TARGETS
+# --------------------------------------------------
+
+# Sort by station and timestamp
+X = X.sort_values(
+    ["station_id", "timestamp"]
+).reset_index(drop=True)
+
+# Check that observations are exactly one hour apart
+time_diffs = X.groupby("station_id")["timestamp"].diff().dropna()
+
+# if not (time_diffs == pd.Timedelta(hours=1)).all():
+#     raise ValueError(
+#         "Some stations do not have continuous hourly observations."
+#     )
+
+# Generate future temperature targets
+for hour in range(1, PREDICT_HOURS + 1):
+    X[f"target_{hour}"] = (
+        X.groupby("station_id")["temp_dry"].shift(-hour)
+    )
+
+# IMPORTANT:
+# Do not drop rows with missing targets here.
+# They may still be needed as historical weather observations.
+
+
+# --------------------------------------------------
+# CREATE FULL DATASET
+# --------------------------------------------------
 
 full_dataset = WeatherDataset(
     X,
@@ -314,30 +287,22 @@ full_dataset = WeatherDataset(
     HISTORY_HOURS
 )
 
-if len(full_dataset) == 0:
-    raise ValueError(
-        "No valid lookback windows. Check HISTORY_HOURS "
-        "and the timestamps available in X."
-    )
 
+# --------------------------------------------------
+# SPLIT INTO TRAINING AND VALIDATION
+# --------------------------------------------------
 
-# ============================================================
-# TRAIN / VALIDATION SPLIT
-# ============================================================
+# Use only timestamps that the Dataset considers valid
+timestamps = sorted(full_dataset.timestamps)
 
-timestamps = full_dataset.timestamps
-
-n_val = max(
-    1,
-    int(np.ceil(
-        len(timestamps) * TRAIN_VALIDATION_SPLIT[1]
-    ))
+train_timestamps, val_timestamps = train_test_split(
+    timestamps,
+    test_size=TRAIN_VALIDATION_SPLIT[1],
+    shuffle=False
 )
 
-val_timestamps = timestamps[-n_val:]
-train_timestamps = timestamps[:-n_val]
-
-# Prevent overlapping future targets
+# Avoid training samples whose future targets overlap
+# the validation period.
 val_start = val_timestamps[0]
 
 train_timestamps = [
@@ -345,26 +310,47 @@ train_timestamps = [
     if t + pd.Timedelta(hours=PREDICT_HOURS) < val_start
 ]
 
-train_set = set(train_timestamps)
-val_set = set(val_timestamps)
+# Normalisation statistics for the input features, from the training period only
+train_rows = X["timestamp"] < val_start
+feature_mean = X.loc[train_rows, FEATURE_COLUMNS].mean()
+feature_std = X.loc[train_rows, FEATURE_COLUMNS].std()
 
+full_dataset.feature_mean = feature_mean.to_numpy()
+full_dataset.feature_std = feature_std.to_numpy()
+
+print("Feature mean (train):\n", feature_mean.round(2))
+print("Feature std (train):\n", feature_std.round(2))
+
+# Convert timestamps to sets for quick lookup
+train_timestamp_set = set(train_timestamps)
+val_timestamp_set = set(val_timestamps)
+
+# Find the corresponding indices in the full dataset
 train_indices = [
-    i for i, t in enumerate(timestamps)
-    if t in train_set
+    i for i, t in enumerate(full_dataset.timestamps)
+    if t in train_timestamp_set
 ]
 
 val_indices = [
-    i for i, t in enumerate(timestamps)
-    if t in val_set
+    i for i, t in enumerate(full_dataset.timestamps)
+    if t in val_timestamp_set
 ]
 
-train_dataset = Subset(full_dataset, train_indices)
-val_dataset = Subset(full_dataset, val_indices)
+# Create subsets referencing the same full dataset
+train_dataset = torch.utils.data.Subset(
+    full_dataset,
+    train_indices
+)
+
+val_dataset = torch.utils.data.Subset(
+    full_dataset,
+    val_indices
+)
 
 
-# ============================================================
-# DATALOADERS
-# ============================================================
+# --------------------------------------------------
+# CREATE DATALOADERS
+# --------------------------------------------------
 
 train_dataloader = DataLoader(
     train_dataset,
@@ -378,15 +364,8 @@ val_dataloader = DataLoader(
     shuffle=False
 )
 
+print(f"Training samples: {len(train_dataset)}")
+print(f"Validation samples: {len(val_dataset)}")
 
-# ============================================================
-# DONE
-# ============================================================
-
-print("\nDATASET READY")
-print("------------------------------")
-print("Training samples:", len(train_dataset))
-print("Validation samples:", len(val_dataset))
-print("History hours:", HISTORY_HOURS)
-print("Prediction hours:", PREDICT_HOURS)
-print("------------------------------")
+_, _, w, _ = full_dataset[train_indices[0]]
+print(torch.isnan(w).any().item(), round(w.mean().item(), 2), round(w.std().item(), 2))
