@@ -249,12 +249,44 @@ DMI_dataset = DMI_dataset.loc[valid_mask].copy()
 
 
 EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
-# img_file paths ("images/...png") are relative to this folder
 image_root = Path(EUMETSAT_IMAGE_ROOT)
+
+# Find all existing PNG images in the folder
+existing_images = {
+    p.name for p in image_root.iterdir()
+    if p.is_file() and p.suffix.lower() == ".png"
+}
+
+# Keep only rows with existing images in EUMETSAT dataset
 EUMETSAT_dataset["img_file"] = EUMETSAT_dataset["img_file"].map(
-    lambda f: str(image_root / f)
+    lambda f: Path(str(f)).name
 )
-print("First image exists:", Path(EUMETSAT_dataset["img_file"].iloc[0]).exists())
+
+EUMETSAT_dataset = EUMETSAT_dataset[
+    EUMETSAT_dataset["img_file"].isin(existing_images)
+].copy()
+
+# Load satellite image CSV from the same folder
+csv_path = image_root / "satelite_images.csv"
+satellite_images = pd.read_csv(csv_path)
+
+# Keep only images that still exist
+satellite_images["img_file"] = satellite_images["img_file"].map(
+    lambda f: Path(str(f)).name
+)
+
+satellite_images = satellite_images[
+    satellite_images["img_file"].isin(existing_images)
+].copy()
+
+# Update CSV
+satellite_images.to_csv(csv_path, index=False)
+
+print(f"Existing images: {len(existing_images)}")
+print(f"EUMETSAT rows remaining: {len(EUMETSAT_dataset)}")
+print(f"Satellite CSV rows remaining: {len(satellite_images)}")
+
+
 
 DMI_dataset["timestamp"] = pd.to_datetime(DMI_dataset["timestamp"], utc = True)
 EUMETSAT_dataset["timestamp"] = pd.to_datetime(EUMETSAT_dataset["timestamp"], utc = True)
