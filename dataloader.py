@@ -291,56 +291,288 @@ full_dataset = WeatherDataset(
     HISTORY_HOURS
 )
 
+# We need random to distribute complete weeks between
+# validation and testing in a reproducible way.
+import random
+
+#---------------------------------------------------
+# SPLIT DATASET INTO TRAIN, VALIDATION, AND TEST
+#---------------------------------------------------
+
 
 # --------------------------------------------------
-# SPLIT INTO TRAINING AND VALIDATION
+# 1. IDENTIFY AVAILABLE YEARS
 # --------------------------------------------------
 
-# Use only timestamps that the Dataset considers valid
+# Get all valid prediction timestamps from our WeatherDataset.
+# These timestamps have already passed the dataset's checks for
+# historical observations, satellite images and future targets.
 timestamps = sorted(full_dataset.timestamps)
 
-train_timestamps, val_timestamps = train_test_split(
-    timestamps,
-    test_size=TRAIN_VALIDATION_SPLIT[1],
-    shuffle=False
+# Find every year represented in the valid timestamps.
+# For example: [2022, 2023, 2024, 2025]
+available_years = sorted({
+    timestamp.year for timestamp in timestamps
+})
+
+# We need at least two years:
+# one or more years for training and one year for evaluation.
+if len(available_years) < 2:
+    raise ValueError(
+        "At least two years of valid data are required."
+    )
+
+# Automatically reserve the newest year for validation/testing.
+# All earlier years will be used for training.
+TRAIN_YEARS = available_years[:-1]
+EVAL_YEAR = available_years[-1]
+
+print(f"Training years: {TRAIN_YEARS}")
+print(f"Evaluation year: {EVAL_YEAR}")
+
+
+# --------------------------------------------------
+# 2. DEFINE THE TRAINING AND EVALUATION PERIODS
+# --------------------------------------------------
+
+# The first instant of the evaluation year.
+# Our timestamps are UTC, as established earlier in dataloader.py.
+eval_start = pd.Timestamp(
+    year=EVAL_YEAR,
+    month=1,
+    day=1,
+    tz="UTC"
 )
 
-# Avoid training samples whose future targets overlap
-# the validation period.
-val_start = val_timestamps[0]
+# The maximum number of hours into the future that we predict.
+horizon = pd.Timedelta(hours=PREDICT_HOURS)
+
+# TRAINING:
+# Include all valid timestamps from every training year.
+#
+# IMPORTANT:
+# The future targets of a training sample must also belong
+# entirely to the training period.
+#
+# For example, if we predict 6 hours ahead, a prediction at
+# 22:00 on December 31 would be excluded because some targets
+# would fall in the evaluation year.
 
 train_timestamps = [
-    t for t in train_timestamps
-    if t + pd.Timedelta(hours=PREDICT_HOURS) < val_start
+    t for t in timestamps
+    if t.year in TRAIN_YEARS
+    and t + horizon < eval_start
 ]
 
-# Normalisation statistics for the input features, from the training period only
-train_rows = X["timestamp"] < val_start
-feature_mean = X.loc[train_rows, FEATURE_COLUMNS].mean()
-feature_std = X.loc[train_rows, FEATURE_COLUMNS].std()
+# EVALUATION:
+# All valid prediction timestamps in the newest year.
+# We will later distribute these timestamps into complete weeks.
+eval_timestamps = [
+    t for t in timestamps
+    if t.year == EVAL_YEAR
+]
 
+# Check that we have enough data for both periods.
+if not train_timestamps or not eval_timestamps:
+    raise ValueError(
+        "Training or evaluation dataset is empty."
+    )
+
+
+# --------------------------------------------------
+# 3. GROUP EVALUATION TIMESTAMPS INTO WEEKS
+# --------------------------------------------------
+
+# This function finds the Monday belonging to the week
+# in which a particular timestamp occurs.
+#
+# For example:
+# Wednesday 2025-06-11 -> Monday 2025-06-09
+
+def get_week_start(timestamp):
+
+    return (
+        timestamp.normalize()
+        - pd.Timedelta(days=timestamp.weekday())
+    )
+
+
+# Find every unique week represented in the evaluation year.
+#
+# Using a set ensures that a week is only included once,
+# even though it contains many hourly timestamps.
+
+eval_weeks = sorted({
+    get_week_start(t)
+    for t in eval_timestamps
+})
+
+
+# --------------------------------------------------
+# 4. GROUP WEEKS BY SEASON
+# --------------------------------------------------
+
+# Create four separate lists to hold the weeks.
+season_weeks = {
+    "Winter": [],
+    "Spring": [],
+    "Summer": [],
+    "Autumn": []
+}
+
+# Assign each week to a season.
+#
+# We use Wednesday (the middle of the week) to determine
+# the season. This avoids assigning a week to two seasons
+# when it crosses a month or season boundary.
+
+for week in eval_weeks:
+
+    middle_of_week = week + pd.Timedelta(days=3)
+    month = middle_of_week.month
+
+    if month in [12, 1, 2]:
+        season = "Winter"
+
+    elif month in [3, 4, 5]:
+        season = "Spring"
+
+    elif month in [6, 7, 8]:
+        season = "Summer"
+
+    else:
+        season = "Autumn"
+
+    season_weeks[season].append(week)
+
+
+# --------------------------------------------------
+# 5. SPLIT EACH SEASON INTO VALIDATION AND TEST WEEKS
+# --------------------------------------------------
+
+# We use a fixed random seed so that the same weeks
+# are assigned to validation and testing every time
+# we run the dataloader.
+rng = random.Random(42)
+
+val_weeks = set()
+test_weeks = set()
+
+# Split each season independently.
+#
+# This ensures that both validation and testing contain
+# weeks from winter, spring, summer and autumn.
+
+for season, weeks in season_weeks.items():
+
+    # Work on a copy so that the original list is unchanged.
+    weeks = weeks.copy()
+
+    # Randomly shuffle the weeks within this season.
+    rng.shuffle(weeks)
+
+    # We need at least two weeks to put at least one week
+    # into each dataset.
+    if len(weeks) < 2:
+        raise ValueError(
+            f"Not enough weeks in {season} to split "
+            "between validation and testing."
+        )
+
+    # Allocate approximately half of the weeks to testing.
+    # The remaining weeks will be used for validation.
+    n_test = len(weeks) // 2
+
+    # Assign the first half to testing.
+    test_weeks.update(weeks[:n_test])
+
+    # Assign the remaining weeks to validation.
+    val_weeks.update(weeks[n_test:])
+
+
+# --------------------------------------------------
+# 6. ASSIGN TIMESTAMPS TO VALIDATION AND TESTING
+# --------------------------------------------------
+
+# Every timestamp belongs to the dataset assigned to
+# its corresponding week.
+#
+# We split using the prediction timestamp, not the
+# timestamps of the future temperature targets.
+
+val_timestamps = [
+    t for t in eval_timestamps
+    if get_week_start(t) in val_weeks
+]
+
+test_timestamps = [
+    t for t in eval_timestamps
+    if get_week_start(t) in test_weeks
+]
+
+
+# --------------------------------------------------
+# 7. NORMALISATION
+# --------------------------------------------------
+
+# Calculate the mean and standard deviation using
+# ONLY observations from the training period.
+#
+# We must not use evaluation-year weather statistics,
+# since that would introduce information from the
+# evaluation period into preprocessing.
+
+train_rows = X["timestamp"] < eval_start
+
+feature_mean = X.loc[
+    train_rows, FEATURE_COLUMNS
+].mean()
+
+feature_std = X.loc[
+    train_rows, FEATURE_COLUMNS
+].std()
+
+# Avoid division by zero for constant features.
+# Replace undefined standard deviations with 1 as well.
+feature_std = feature_std.replace(0, 1).fillna(1)
+
+# Assign the training statistics to the full dataset.
+# All three subsets will therefore use identical
+# normalisation parameters.
 full_dataset.feature_mean = feature_mean.to_numpy()
 full_dataset.feature_std = feature_std.to_numpy()
 
-print("Feature mean (train):\n", feature_mean.round(2))
-print("Feature std (train):\n", feature_std.round(2))
 
-# Convert timestamps to sets for quick lookup
-train_timestamp_set = set(train_timestamps)
-val_timestamp_set = set(val_timestamps)
+# --------------------------------------------------
+# 8. CREATE DATASET INDICES
+# --------------------------------------------------
 
-# Find the corresponding indices in the full dataset
-train_indices = [
-    i for i, t in enumerate(full_dataset.timestamps)
-    if t in train_timestamp_set
-]
+# WeatherDataset contains all valid timestamps.
+# We need to find which indices correspond to each split.
 
-val_indices = [
-    i for i, t in enumerate(full_dataset.timestamps)
-    if t in val_timestamp_set
-]
+def get_indices(target_timestamps):
 
-# Create subsets referencing the same full dataset
+    timestamp_set = set(target_timestamps)
+
+    return [
+        i
+        for i, t in enumerate(full_dataset.timestamps)
+        if t in timestamp_set
+    ]
+
+
+train_indices = get_indices(train_timestamps)
+val_indices = get_indices(val_timestamps)
+test_indices = get_indices(test_timestamps)
+
+
+# --------------------------------------------------
+# 9. CREATE PYTORCH SUBSETS
+# --------------------------------------------------
+
+# Each Subset references the same WeatherDataset,
+# but only accesses the indices belonging to its split.
+
 train_dataset = torch.utils.data.Subset(
     full_dataset,
     train_indices
@@ -351,10 +583,19 @@ val_dataset = torch.utils.data.Subset(
     val_indices
 )
 
+test_dataset = torch.utils.data.Subset(
+    full_dataset,
+    test_indices
+)
+
 
 # --------------------------------------------------
-# CREATE DATALOADERS
+# 10. CREATE DATALOADERS
 # --------------------------------------------------
+
+# Training:
+# Shuffle the samples during training to avoid learning
+# from the order in which the samples are presented.
 
 train_dataloader = DataLoader(
     train_dataset,
@@ -362,14 +603,53 @@ train_dataloader = DataLoader(
     shuffle=True
 )
 
+# Validation:
+# No shuffling is necessary because we only evaluate
+# the model and do not update its weights.
+
 val_dataloader = DataLoader(
     val_dataset,
     batch_size=BATCH_SIZE,
     shuffle=False
 )
 
-print(f"Training samples: {len(train_dataset)}")
-print(f"Validation samples: {len(val_dataset)}")
+# Testing:
+# Keep the order unchanged for easier evaluation
+# and comparison of predictions.
 
-_, _, w, _ = full_dataset[train_indices[0]]
-print(torch.isnan(w).any().item(), round(w.mean().item(), 2), round(w.std().item(), 2))
+test_dataloader = DataLoader(
+    test_dataset,
+    batch_size=BATCH_SIZE,
+    shuffle=False
+)
+
+
+# --------------------------------------------------
+# 11. PRINT DATASET INFORMATION
+# --------------------------------------------------
+
+print("\nDATASET SPLIT")
+print("------------------------------")
+
+print(f"Training years: {TRAIN_YEARS}")
+print(f"Evaluation year: {EVAL_YEAR}")
+
+print(f"\nTraining samples: {len(train_dataset)}")
+print(f"Validation samples: {len(val_dataset)}")
+print(f"Testing samples: {len(test_dataset)}")
+
+print(f"\nTraining weeks: {len(set(get_week_start(t) for t in train_timestamps))}")
+print(f"Validation weeks: {len(val_weeks)}")
+print(f"Testing weeks: {len(test_weeks)}")
+
+print("\nWEEK DISTRIBUTION")
+print("------------------------------")
+
+for season in season_weeks:
+
+    print(
+        f"{season}: "
+        f"{len(season_weeks[season])} total weeks, "
+        f"{sum(1 for w in val_weeks if w in season_weeks[season])} validation, "
+        f"{sum(1 for w in test_weeks if w in season_weeks[season])} testing"
+    )
