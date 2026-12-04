@@ -35,9 +35,22 @@ DMI_DATA = [
     DMI_DATA_DIR / f"weather_hourly_{year}.csv"
     for year in DMI_YEARS
 ]
-EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
-EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR
 
+# ---------------------------------------------------------------------------
+# Dataset paths
+# ---------------------------------------------------------------------------
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+DATA_DIR = PROJECT_ROOT / "Data"
+
+# DMI data
+DMI_DATA_DIR = DATA_DIR / "DMI"
+DMI_DATA = sorted(DMI_DATA_DIR.glob("dmi_*.csv"))
+
+# EUMETSAT data
+EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
+EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
+EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR / "images"
 
 # ---------------------------------------------------------------------------
 # DMI data
