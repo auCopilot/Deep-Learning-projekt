@@ -9,19 +9,18 @@ def train(dataloader, model, optimizer):
     total_loss = 0.0
     total_samples = 0
 
-    for batch, (timestamps, images, weather, station_ids, labels) in enumerate(dataloader):
+    for batch, (timestamps, images, weather, labels) in enumerate(dataloader):
 
         # Move inputs and targets to device
         images = images.to(DEVICE)
         weather = weather.to(DEVICE)
-        station_ids = station_ids.to(DEVICE, dtype=torch.long)
         labels = labels.to(DEVICE)
 
         # Reset gradients
         optimizer.zero_grad()
 
         # Forward pass
-        pred = model(images, weather, station_ids)
+        pred = model(images, weather)
 
         # Check output dimensions
         if pred.shape != labels.shape:

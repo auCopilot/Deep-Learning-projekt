@@ -22,13 +22,13 @@ LAYER = "mtg_fd:rgb_geocolour"
 
 START = "2025-01-01 00:00"   # UTC
 END = "2025-01-31 23:59"     # UTC
-STEP = "60min"
+STEP = "10min"
 
 # Square area around Denmark (about 460 x 460 km): lon_min, lat_min, lon_max, lat_max
 BBOX = (7.79, 54.03, 15.21, 58.17)
 SIZE = 256                   # image is SIZE x SIZE pixels
 
-OUT_DIR = Path("/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/EUMETView")
+OUT_DIR = Path("Data/EUMETView")
 IMAGE_DIR = OUT_DIR / "images"
 CSV_FILE = OUT_DIR / "satellite_images.csv"
 

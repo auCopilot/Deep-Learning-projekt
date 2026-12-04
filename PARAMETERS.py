@@ -8,6 +8,7 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 import torch
 from torch import nn
+from pathlib import Path
 
 ### Training and Validation Parameters ###
 RUN = 1
@@ -26,10 +27,17 @@ PREDICT_HOURS = 10
 
 ### DMI ###
 # Features we need for prediction
-DMI_DATA = 'Data/DMI/data.csv'
+DMI_YEARS = [2025, 2026]
+DMI_DATA = [
+    f"Data/DMI/danish_temp_dry_humidity_wind_speed_pressure_wind_dir_hourly_{year}_allparams.csv"
+    for year in DMI_YEARS
+]
 
-FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
-DMI_PARAMETERS = FEATURE_COLUMNS
+# Raw parameters that DMIdata.py reads from the DMI files
+DMI_PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
+
+# Model input features (wind direction as sin/cos)
+FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
 
 # Stations that report all DMI_PARAMETERS (identical for every parameter)
 DMI_STATIONS = [
@@ -84,7 +92,8 @@ DMI_STATION_COORDINATES = {
     "06188": {"longitude": 12.4121, "latitude": 55.8764},
 }
 
-EUMETSAT_DATA = 'Data/EUMETSAT/data.csv'
+EUMETSAT_DATA = 'Data/EUMETView/satellite_images.csv'
+EUMETSAT_IMAGE_ROOT = 'Data/EUMETView'
 N_LOCATIONS = len(DMI_STATIONS)  
 DMI_N_FEATURES = len(FEATURE_COLUMNS)
 TARGET_COLUMNS = [
@@ -102,8 +111,8 @@ DMI_EXCLUDED_STATION_COUNT = 6
 
 ### DMI LSTM Parameters ###
 DMI_LSTM_INPUT_SIZE =  DMI_N_FEATURES * N_LOCATIONS
-DMI_LSTM_HIDDEN_SIZE = None
-DMI_LSTM_NUM_LAYERS = None
+DMI_LSTM_HIDDEN_SIZE = 64
+DMI_LSTM_NUM_LAYERS = 5
 DMI_LSTM_PARAMS = {
     "input_size" : DMI_LSTM_INPUT_SIZE,
     "hidden_size" : DMI_LSTM_HIDDEN_SIZE,
@@ -112,10 +121,10 @@ DMI_LSTM_PARAMS = {
 
 ### EUMETSATConv Parameters ###
 CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE = 1
-CONV_EMBEDDING_SIZE = None
+CONV_EMBEDDING_SIZE = 128
 
 # Block 1
-CONV1_INPUT_CHANNELS = None
+CONV1_INPUT_CHANNELS = 3
 CONV1_OUTPUT_CHANNELS = 32
 CONV1_KERNEL_SIZE = 3
 CONV1_STRIDE = 1
@@ -164,8 +173,8 @@ CONV_LAYER_2_POOL = {"kernel_size" : CONV2_MAXPOOL_KERNEL_SIZE,
 
 ### EUMETSAT LSTM Parameters###
 EUMETSAT_CNN_LSTM_INPUT_SIZE = CONV_EMBEDDING_SIZE
-EUMETSAT_CNN_LSTM_HIDDEN_SIZE = None
-EUMETSAT_CNN_LSTM_NUM_LAYERS = None
+EUMETSAT_CNN_LSTM_HIDDEN_SIZE = 64
+EUMETSAT_CNN_LSTM_NUM_LAYERS = 5
 
 EUMETSAT_LSTM_PARAMS = {
     "input_size" : EUMETSAT_CNN_LSTM_INPUT_SIZE,
@@ -179,7 +188,7 @@ DMI_LSTM_HIDDEN_SIZE = 64 # Placeholder
 EUMETSAT_CNN_LSTM_HIDDEN_SIZE = 64 # Placeholder
 
 FC_INPUT_SIZE = DMI_LSTM_HIDDEN_SIZE + EUMETSAT_CNN_LSTM_HIDDEN_SIZE   
-FC_HIDDEN_SIZE_1 = None
+FC_HIDDEN_SIZE_1 = 128
 FC_OUT_FEATURES = N_LOCATIONS * PREDICT_HOURS
 FC_LAYER_1 = {
     "in_features" : FC_INPUT_SIZE,
