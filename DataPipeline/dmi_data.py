@@ -55,7 +55,7 @@ COUNTRY = DMI_COUNTRY
 # Hourly aggregation:
 # Each interval is [HH:00, next HH:00), timestamped at end of interval (next HH:00) UTC.
 TIME_INTERVAL = "1h"
-MIN_OBSERVATIONS = 3
+MIN_OBSERVATIONS = 1
 
 # Save both raw and hourly datasets.
 SAVE_RAW_DATA = True

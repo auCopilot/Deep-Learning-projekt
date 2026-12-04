@@ -252,7 +252,7 @@ EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
 
 # Image folder and CSV file
 image_root = Path("images")
-csv_path = Path("satelite_images.csv")
+csv_path = Path("satellite_images.csv")
 
 # Find all existing PNG images
 existing_images = {
