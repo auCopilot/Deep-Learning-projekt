@@ -18,8 +18,8 @@ TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 PATIENCE = 10  # Number of epochs to wait for improvement before early stopping
-HISTORY_HOURS = 24
-PREDICT_HOURS = 10
+HISTORY_HOURS = 24 #number of hours to use as input for prediction
+PREDICT_HOURS = 10 #number of hours to predict ahead
 
 
 # ---------------------------------------------------------------------------
@@ -106,9 +106,9 @@ TARGET_COLUMNS = [
 ]
 
 # DMI station selection
-DMI_COUNTRY = "DNK"
-DMI_REQUIRE_ALL_PARAMETERS = True
-DMI_EXCLUDED_REGIONS = ["Bornholm", "Anholt"]
+DMI_COUNTRY = "DNK" # removes stations from danish territories outside of Denmark (e.g., Greenland, Faroe Islands)
+DMI_REQUIRE_ALL_PARAMETERS = True # requires that all parameters are present for a station to be included in the dataset
+DMI_EXCLUDED_REGIONS = ["Bornholm", "Anholt"] # excludes the islands of Bornholm and Anholt from the dataset, as they are far from mainland Denmark
 DMI_EXCLUDED_STATION_COUNT = 6
 
 
