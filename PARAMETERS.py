@@ -6,6 +6,7 @@ Shared configuration for data processing, training, and model architecture.
 import torch
 from torch import nn
 from pathlib import Path
+import numpy as np
 # ---------------------------------------------------------------------------
 # Training and validation
 # ---------------------------------------------------------------------------
@@ -35,9 +36,22 @@ DMI_DATA = [
     DMI_DATA_DIR / f"weather_hourly_{year}.csv"
     for year in DMI_YEARS
 ]
-EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
-EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR
 
+# ---------------------------------------------------------------------------
+# Dataset paths
+# ---------------------------------------------------------------------------
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+DATA_DIR = PROJECT_ROOT / "Data"
+
+# DMI data
+DMI_DATA_DIR = DATA_DIR / "DMI"
+DMI_DATA = sorted(DMI_DATA_DIR.glob("weather_hourly_*.csv"))
+
+# EUMETSAT data
+EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
+EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
+EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR / "images"
 
 # ---------------------------------------------------------------------------
 # DMI data
@@ -52,10 +66,10 @@ VALID_PRESSURE_RANGE = (900, 1100) # hPa
 FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
 DMI_STATIONS = [
     "06019", "06030", "06031", "06032", "06041", "06049", "06056", "06058",
-    "06060", "06065", "06066", "06068", "06070", "06072", "06073", "06080",
+    "06060", "06065", "06068", "06070", "06072", "06073", "06080",
     "06081", "06082", "06096", "06102", "06104", "06108", "06109", "06110",
     "06116", "06118", "06119", "06120", "06123", "06124", "06126", "06135",
-    "06138", "06141", "06143", "06147", "06149", "06151", "06188",
+    "06138", "06141", "06147", "06149", "06151", "06188",
 ]
 
 
@@ -72,7 +86,6 @@ DMI_STATION_COORDINATES = {
     "06058": {"longitude": 8.1413,  "latitude": 56.0072},
     "06060": {"longitude": 9.1138,  "latitude": 56.2935},
     "06065": {"longitude": 9.5067,  "latitude": 56.7558},
-    "06066": {"longitude": 8.3538,  "latitude": 55.9912},
     "06068": {"longitude": 9.1811,  "latitude": 56.0939},
     "06070": {"longitude": 10.6254, "latitude": 56.3083},
     "06072": {"longitude": 10.1272, "latitude": 56.3027},
@@ -96,14 +109,13 @@ DMI_STATION_COORDINATES = {
     "06135": {"longitude": 11.3879, "latitude": 55.3224},
     "06138": {"longitude": 10.9939, "latitude": 54.8205},
     "06141": {"longitude": 11.3292, "latitude": 54.8275},
-    "06143": {"longitude": 11.4451, "latitude": 54.6977},
     "06147": {"longitude": 12.1841, "latitude": 54.879},
     "06149": {"longitude": 11.9435, "latitude": 54.5687},
     "06151": {"longitude": 11.1348, "latitude": 55.1593},
     "06188": {"longitude": 12.4121, "latitude": 55.8764},
 }
 
-N_LOCATIONS = len(DMI_STATIONS)  
+N_LOCATIONS = len(DMI_STATIONS)
 DMI_N_FEATURES = len(FEATURE_COLUMNS)
 TARGET_COLUMNS = [
     f"target_{hour}"

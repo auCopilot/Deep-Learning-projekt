@@ -227,11 +227,15 @@ DMI_dataset = pd.concat(
     [pd.read_csv(path, dtype={"station_id": str}) for path in DMI_DATA],
     ignore_index=True,
 )
+# Keep only the stations in DMI_STATIONS
+DMI_dataset = DMI_dataset[DMI_dataset["station_id"].isin(DMI_STATIONS)].copy()
 
 # Ensure all feature columns are numeric
 DMI_dataset[FEATURE_COLUMNS] = DMI_dataset[FEATURE_COLUMNS].apply(
     pd.to_numeric, errors="coerce"
 )
+# Humidity slightly above 100 is sensor saturation; clip to the physical maximum
+DMI_dataset["humidity"] = DMI_dataset["humidity"].clip(upper=100)
 
 # Create a filter for sensible feature values
 valid_mask = (
@@ -243,49 +247,34 @@ valid_mask = (
     & DMI_dataset["wind_dir_cos"].between(-1, 1)
 )
 
-# Keep only rows with valid feature values
-DMI_dataset = DMI_dataset.loc[valid_mask].copy()
-
-
-
+# Mark invalid values as missing, but keep the rows so every timestamp has all stations
+DMI_dataset.loc[~valid_mask, FEATURE_COLUMNS] = np.nan
 EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
-image_root = Path(EUMETSAT_IMAGE_ROOT)
 
-# Find all existing PNG images in the folder
+# Image folder and CSV file
+image_root = EUMETSAT_IMAGE_ROOT
+csv_path = EUMETSAT_DATA
+
+# Find existing PNG images
 existing_images = {
-    p.name for p in image_root.iterdir()
-    if p.is_file() and p.suffix.lower() == ".png"
+    p.name for p in image_root.glob("*.png")
+    if p.is_file()
 }
 
-# Keep only rows with existing images in EUMETSAT dataset
+# Update image paths
 EUMETSAT_dataset["img_file"] = EUMETSAT_dataset["img_file"].map(
-    lambda f: Path(str(f)).name
+    lambda f: str(image_root / Path(str(f)).name)
 )
 
+# Keep only rows referencing images that exist
 EUMETSAT_dataset = EUMETSAT_dataset[
-    EUMETSAT_dataset["img_file"].isin(existing_images)
+    EUMETSAT_dataset["img_file"].map(
+        lambda f: Path(f).name in existing_images
+    )
 ].copy()
 
-# Load satellite image CSV from the same folder
-csv_path = image_root / "satelite_images.csv"
-satellite_images = pd.read_csv(csv_path)
-
-# Keep only images that still exist
-satellite_images["img_file"] = satellite_images["img_file"].map(
-    lambda f: Path(str(f)).name
-)
-
-satellite_images = satellite_images[
-    satellite_images["img_file"].isin(existing_images)
-].copy()
-
-# Update CSV
-satellite_images.to_csv(csv_path, index=False)
-
-print(f"Existing images: {len(existing_images)}")
-print(f"EUMETSAT rows remaining: {len(EUMETSAT_dataset)}")
-print(f"Satellite CSV rows remaining: {len(satellite_images)}")
-
+# Update the CSV
+EUMETSAT_dataset.to_csv(csv_path, index=False)
 
 
 DMI_dataset["timestamp"] = pd.to_datetime(DMI_dataset["timestamp"], utc = True)
