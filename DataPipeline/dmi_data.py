@@ -1,7 +1,7 @@
 """
 DMI data extraction (optimized).
 
-Run as a script:  python DMIdata.py
+Run from the repository root:  python -m DataPipeline.dmi_data
 Do NOT paste into a Jupyter cell: on macOS multiprocessing uses "spawn", which
 needs the __main__ guard and importable worker functions.
 
@@ -38,17 +38,13 @@ except ImportError:
 
 year = 2026
 
-BASE_DIR = Path("Data/DMI")
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+BASE_DIR = PROJECT_ROOT / "Data" / "DMI"
 
 DATA_DIR = BASE_DIR / str(year)
 
 PARAMETERS = DMI_PARAMETERS
 COUNTRY = DMI_COUNTRY
-
-
-
-PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
-COUNTRY = "DNK"
 
 # Hourly aggregation:
 # Each interval is [HH:00, next HH:00), timestamped at end of interval (next HH:00) UTC.
@@ -60,12 +56,12 @@ SAVE_RAW_DATA = True
 
 RAW_OUTPUT_FILE = (
     BASE_DIR
-    / f"danish_temp_dry_humidity_wind_speed_pressure_wind_dir_raw_{year}_allparams.csv"
+    / f"weather_raw_{year}.csv"
 )
 
 HOURLY_OUTPUT_FILE = (
     BASE_DIR
-    / f"danish_temp_dry_humidity_wind_speed_pressure_wind_dir_hourly_{year}_allparams.csv"
+    / f"weather_hourly_{year}.csv"
 )
 
 FILE_PATTERN = "*.txt"

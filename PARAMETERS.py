@@ -1,45 +1,54 @@
 
 """
-One file to specify parameters for each script in project
+Shared configuration for data processing, training, and model architecture.
 """
-from torch.utils.data import Dataset
-import numpy as np
-import pandas as pd
-from sklearn.model_selection import train_test_split
+
 import torch
 from torch import nn
 from pathlib import Path
 
-### Training and Validation Parameters ###
+
+# ---------------------------------------------------------------------------
+# Training and validation
+# ---------------------------------------------------------------------------
 RUN = 1
 LEARNING_RATE = 0.01
 EPOCHS = 100
 BATCH_SIZE = 4
 SHUFFLE = True
-TRAIN_VALIDATION_SPLIT = (0.9,0.1)
+TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 PATIENCE = 10  # Number of epochs to wait for improvement before early stopping
 HISTORY_HOURS = 24
-
-# Number of hours we predict ahead - defines the output of dense network
 PREDICT_HOURS = 10
 
-### DMI ###
-# Features we need for prediction
+
+# ---------------------------------------------------------------------------
+# Dataset paths
+# ---------------------------------------------------------------------------
+PROJECT_ROOT = Path(__file__).resolve().parent
+DATA_DIR = PROJECT_ROOT / "Data"
+DMI_DATA_DIR = DATA_DIR / "DMI"
+EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
+
 DMI_YEARS = [2025, 2026]
 DMI_DATA = [
-    f"Data/DMI/danish_temp_dry_humidity_wind_speed_pressure_wind_dir_hourly_{year}_allparams.csv"
+    DMI_DATA_DIR / f"weather_hourly_{year}.csv"
     for year in DMI_YEARS
 ]
+EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
+EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR
 
-# Raw parameters that DMIdata.py reads from the DMI files
+
+# ---------------------------------------------------------------------------
+# DMI data
+# ---------------------------------------------------------------------------
+# Raw measurement fields extracted from DMI files.
 DMI_PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
 
-# Model input features (wind direction as sin/cos)
+# Model input features, with wind direction represented as sine and cosine.
 FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
-
-# Stations that report all DMI_PARAMETERS (identical for every parameter)
 DMI_STATIONS = [
     "06019", "06030", "06031", "06032", "06041", "06049", "06056", "06058",
     "06060", "06065", "06066", "06068", "06070", "06072", "06073", "06080",
@@ -48,7 +57,6 @@ DMI_STATIONS = [
     "06138", "06141", "06143", "06147", "06149", "06151", "06188",
 ]
 DMI_STATIONS_BY_PARAM = {param: list(DMI_STATIONS) for param in DMI_PARAMETERS}
-
 
 DMI_STATION_COORDINATES = {
     "06019": {"longitude": 8.6412,  "latitude": 56.93},
@@ -92,8 +100,6 @@ DMI_STATION_COORDINATES = {
     "06188": {"longitude": 12.4121, "latitude": 55.8764},
 }
 
-EUMETSAT_DATA = 'Data/EUMETView/satellite_images.csv'
-EUMETSAT_IMAGE_ROOT = 'Data/EUMETView'
 N_LOCATIONS = len(DMI_STATIONS)  
 DMI_N_FEATURES = len(FEATURE_COLUMNS)
 TARGET_COLUMNS = [
@@ -108,18 +114,22 @@ DMI_EXCLUDED_REGIONS = ["Bornholm", "Anholt"]
 DMI_EXCLUDED_STATION_COUNT = 6
 
 
-
-### DMI LSTM Parameters ###
-DMI_LSTM_INPUT_SIZE =  DMI_N_FEATURES * N_LOCATIONS
+# ---------------------------------------------------------------------------
+# DMI LSTM
+# ---------------------------------------------------------------------------
+DMI_LSTM_INPUT_SIZE = DMI_N_FEATURES * N_LOCATIONS
 DMI_LSTM_HIDDEN_SIZE = 64
 DMI_LSTM_NUM_LAYERS = 5
 DMI_LSTM_PARAMS = {
-    "input_size" : DMI_LSTM_INPUT_SIZE,
-    "hidden_size" : DMI_LSTM_HIDDEN_SIZE,
-    "num_layers" : DMI_LSTM_NUM_LAYERS
+    "input_size": DMI_LSTM_INPUT_SIZE,
+    "hidden_size": DMI_LSTM_HIDDEN_SIZE,
+    "num_layers": DMI_LSTM_NUM_LAYERS,
 }
 
-### EUMETSATConv Parameters ###
+
+# ---------------------------------------------------------------------------
+# EUMETSAT CNN
+# ---------------------------------------------------------------------------
 CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE = 1
 CONV_EMBEDDING_SIZE = 128
 
@@ -143,59 +153,66 @@ CONV2_PADDING = 1
 CONV2_MAXPOOL_KERNEL_SIZE = 2
 CONV2_MAXPOOL_STRIDE = 2
 
-# Global average pooling layer
-CONV_GLOBAL_POOL = {"output_size" : CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE}
+# Global average pooling and embedding projection.
+CONV_GLOBAL_POOL = {"output_size": CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE}
 
-#Projection Layer
-CONV_PROJECTION = {"in_features" : CONV2_OUTPUT_CHANNELS * CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE**2,
-                   "out_features" : CONV_EMBEDDING_SIZE}
-# Compress satellite images
+CONV_PROJECTION = {
+    "in_features": CONV2_OUTPUT_CHANNELS * CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE**2,
+    "out_features": CONV_EMBEDDING_SIZE,
+}
 CONV_IMAGE_SIZE = (256, 256)
 
-CONV_LAYER_1 = {"in_channels" : CONV1_INPUT_CHANNELS,
-                "out_channels" : CONV1_OUTPUT_CHANNELS,
-                "kernel_size" : CONV1_KERNEL_SIZE,
-                "stride" : CONV1_STRIDE,
-                "padding" : CONV1_PADDING,
-                }
-CONV_LAYER_1_POOL = {"kernel_size" : CONV1_MAXPOOL_KERNEL_SIZE,
-                     "stride" : CONV1_MAXPOOL_STRIDE}
+CONV_LAYER_1 = {
+    "in_channels": CONV1_INPUT_CHANNELS,
+    "out_channels": CONV1_OUTPUT_CHANNELS,
+    "kernel_size": CONV1_KERNEL_SIZE,
+    "stride": CONV1_STRIDE,
+    "padding": CONV1_PADDING,
+}
+CONV_LAYER_1_POOL = {
+    "kernel_size": CONV1_MAXPOOL_KERNEL_SIZE,
+    "stride": CONV1_MAXPOOL_STRIDE,
+}
 
-CONV_LAYER_2 = {"in_channels" : CONV2_INPUT_CHANNELS,
-                "out_channels" : CONV2_OUTPUT_CHANNELS,
-                "kernel_size" : CONV2_KERNEL_SIZE,
-                "stride" : CONV2_STRIDE,
-                "padding" : CONV2_PADDING,
-                }
-CONV_LAYER_2_POOL = {"kernel_size" : CONV2_MAXPOOL_KERNEL_SIZE,
-                     "stride" : CONV2_MAXPOOL_STRIDE}
+CONV_LAYER_2 = {
+    "in_channels": CONV2_INPUT_CHANNELS,
+    "out_channels": CONV2_OUTPUT_CHANNELS,
+    "kernel_size": CONV2_KERNEL_SIZE,
+    "stride": CONV2_STRIDE,
+    "padding": CONV2_PADDING,
+}
+CONV_LAYER_2_POOL = {
+    "kernel_size": CONV2_MAXPOOL_KERNEL_SIZE,
+    "stride": CONV2_MAXPOOL_STRIDE,
+}
 
 
-### EUMETSAT LSTM Parameters###
+# ---------------------------------------------------------------------------
+# EUMETSAT CNN-LSTM
+# ---------------------------------------------------------------------------
 EUMETSAT_CNN_LSTM_INPUT_SIZE = CONV_EMBEDDING_SIZE
 EUMETSAT_CNN_LSTM_HIDDEN_SIZE = 64
 EUMETSAT_CNN_LSTM_NUM_LAYERS = 5
 
 EUMETSAT_LSTM_PARAMS = {
-    "input_size" : EUMETSAT_CNN_LSTM_INPUT_SIZE,
-    "hidden_size" : EUMETSAT_CNN_LSTM_HIDDEN_SIZE,
-    "num_layers" : EUMETSAT_CNN_LSTM_NUM_LAYERS
+    "input_size": EUMETSAT_CNN_LSTM_INPUT_SIZE,
+    "hidden_size": EUMETSAT_CNN_LSTM_HIDDEN_SIZE,
+    "num_layers": EUMETSAT_CNN_LSTM_NUM_LAYERS,
 }
 
-### FC model Parameters ###
 
-DMI_LSTM_HIDDEN_SIZE = 64 # Placeholder 
-EUMETSAT_CNN_LSTM_HIDDEN_SIZE = 64 # Placeholder
-
-FC_INPUT_SIZE = DMI_LSTM_HIDDEN_SIZE + EUMETSAT_CNN_LSTM_HIDDEN_SIZE   
+# ---------------------------------------------------------------------------
+# Fully connected prediction head
+# ---------------------------------------------------------------------------
+FC_INPUT_SIZE = DMI_LSTM_HIDDEN_SIZE + EUMETSAT_CNN_LSTM_HIDDEN_SIZE
 FC_HIDDEN_SIZE_1 = 128
 FC_OUT_FEATURES = N_LOCATIONS * PREDICT_HOURS
 FC_LAYER_1 = {
-    "in_features" : FC_INPUT_SIZE,
-    "out_features" : FC_HIDDEN_SIZE_1
+    "in_features": FC_INPUT_SIZE,
+    "out_features": FC_HIDDEN_SIZE_1,
 }
 
 FC_OUTPUT_LAYER = {
-    "in_features" : FC_HIDDEN_SIZE_1,
-    "out_features" : FC_OUT_FEATURES
+    "in_features": FC_HIDDEN_SIZE_1,
+    "out_features": FC_OUT_FEATURES,
 }

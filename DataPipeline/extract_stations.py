@@ -4,7 +4,8 @@ import pandas as pd
 from pathlib import Path
 # ============================== Settings ==============================
 
-BASE_DIR = Path(__file__).parent / "Data" / "DMI"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+BASE_DIR = PROJECT_ROOT / "Data" / "DMI"
 METADATA_FILE = BASE_DIR / "metadata.json"
 OUTPUT_FILE = BASE_DIR / "selected_stations.json"
 
@@ -170,7 +171,7 @@ else:
 stations_per_year = []
 
 for year in YEARS:
-    csv_file = BASE_DIR / f"danish_temp_dry_humidity_wind_speed_pressure_wind_dir_raw_{year}_allparams.csv"
+    csv_file = BASE_DIR / f"weather_raw_{year}.csv"
     station_ids = set(
         pd.read_csv(csv_file, usecols=["station_id"], dtype=str)["station_id"]
     )

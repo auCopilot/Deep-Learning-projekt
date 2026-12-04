@@ -1,11 +1,11 @@
-from EUMETSAT_CNN import EUMETSAT_CNN
+from Model.eumetsat_cnn import EUMETSAT_CNN
 from PARAMETERS import *
 
 class EUMETSAT_CNN_LSTM(nn.Module):
     '''
     EUMETSAT CNN-LSTM model to be used in the multimodal model:
 
-    The CNN embeds each image in the sequence. See EUMETSAT_CNN.py for details.
+    The CNN embeds each image in the sequence. See eumetsat_cnn.py for details.
     These embeddings are passed to the LSTM.
     The LSTM takes embeddings from the CNN
     sequentially to capture temporal dependencies in the satellite image data.
