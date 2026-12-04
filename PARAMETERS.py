@@ -44,7 +44,10 @@ EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR
 # ---------------------------------------------------------------------------
 # Raw measurement fields extracted from DMI files.
 DMI_PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
-
+VALID_TEMPERATURE_RANGE = (-40, 40) # Celcius
+VALID_HUMIDITY_RANGE = (0, 100) # Percent
+VALID_WIND_SPEED_RANGE = (0, 55) # m/s
+VALID_PRESSURE_RANGE = (900, 1100) # hPa
 # Model input features, with wind direction represented as sine and cosine.
 FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
 DMI_STATIONS = [
@@ -54,6 +57,8 @@ DMI_STATIONS = [
     "06116", "06118", "06119", "06120", "06123", "06124", "06126", "06135",
     "06138", "06141", "06143", "06147", "06149", "06151", "06188",
 ]
+
+
 DMI_STATIONS_BY_PARAM = {param: list(DMI_STATIONS) for param in DMI_PARAMETERS}
 
 DMI_STATION_COORDINATES = {

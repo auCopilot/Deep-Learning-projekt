@@ -227,6 +227,27 @@ DMI_dataset = pd.concat(
     [pd.read_csv(path, dtype={"station_id": str}) for path in DMI_DATA],
     ignore_index=True,
 )
+
+# Ensure all feature columns are numeric
+DMI_dataset[FEATURE_COLUMNS] = DMI_dataset[FEATURE_COLUMNS].apply(
+    pd.to_numeric, errors="coerce"
+)
+
+# Create a filter for sensible feature values
+valid_mask = (
+    DMI_dataset["temp_dry"].between(*VALID_TEMPERATURE_RANGE)
+    & DMI_dataset["humidity"].between(*VALID_HUMIDITY_RANGE)
+    & DMI_dataset["wind_speed"].between(*VALID_WIND_SPEED_RANGE)
+    & DMI_dataset["pressure"].between(*VALID_PRESSURE_RANGE)
+    & DMI_dataset["wind_dir_sin"].between(-1, 1)
+    & DMI_dataset["wind_dir_cos"].between(-1, 1)
+)
+
+# Keep only rows with valid feature values
+DMI_dataset = DMI_dataset.loc[valid_mask].copy()
+
+
+
 EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
 # img_file paths ("images/...png") are relative to this folder
 image_root = Path(EUMETSAT_IMAGE_ROOT)
