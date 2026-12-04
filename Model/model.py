@@ -1,11 +1,8 @@
 """Model architecture for the Deep Learning final project."""
 
-import torch
-import torch.nn as nn
-
 from PARAMETERS import *
 from Model.eumetsat_cnn_lstm import EUMETSAT_CNN_LSTM
-from DMI_LSTM import DMI_LSTM
+from Model.dmi_lstm import DMI_LSTM
 from Model.fully_connected_model import FullyConnectedModel
 
 
