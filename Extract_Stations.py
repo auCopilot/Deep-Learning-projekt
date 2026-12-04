@@ -2,7 +2,6 @@
 import json
 import pandas as pd
 from pathlib import Path
-
 # ============================== Settings ==============================
 
 BASE_DIR = Path(__file__).parent / "Data" / "DMI"
