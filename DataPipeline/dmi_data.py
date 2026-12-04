@@ -1,7 +1,8 @@
 """
 DMI data extraction (optimized).
 
-Run from the repository root:  python -m DataPipeline.dmi_data
+Run directly (python DataPipeline/dmi_data.py) or from the repository root
+with python -m DataPipeline.dmi_data
 Do NOT paste into a Jupyter cell: on macOS multiprocessing uses "spawn", which
 needs the __main__ guard and importable worker functions.
 
@@ -11,12 +12,18 @@ Optional speedup:  pip install orjson
 
 import json
 import os
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
+
+# PARAMETERS.py lives one folder up, so put the project root on the import path.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from PARAMETERS import (
     DMI_COUNTRY,
@@ -38,7 +45,6 @@ except ImportError:
 
 year = 2026
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BASE_DIR = PROJECT_ROOT / "Data" / "DMI"
 
 DATA_DIR = BASE_DIR / str(year)
