@@ -249,42 +249,46 @@ DMI_dataset = DMI_dataset.loc[valid_mask].copy()
 
 
 EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
-image_root = Path(EUMETSAT_IMAGE_ROOT)
 
-# Find all existing PNG images in the folder
+# Image folder and CSV file
+image_root = Path("images")
+csv_path = Path("satelite_images.csv")
+
+# Find all existing PNG images
 existing_images = {
-    p.name for p in image_root.iterdir()
-    if p.is_file() and p.suffix.lower() == ".png"
+    p.name for p in image_root.glob("*.png")
+    if p.is_file()
 }
 
-# Keep only rows with existing images in EUMETSAT dataset
+# Keep only rows referencing existing images
+# Store paths relative to Data/EUMETSAT
 EUMETSAT_dataset["img_file"] = EUMETSAT_dataset["img_file"].map(
-    lambda f: Path(str(f)).name
+    lambda f: f"images/{Path(str(f)).name}"
 )
 
 EUMETSAT_dataset = EUMETSAT_dataset[
-    EUMETSAT_dataset["img_file"].isin(existing_images)
+    EUMETSAT_dataset["img_file"].map(
+        lambda f: Path(f).name in existing_images
+    )
 ].copy()
 
-# Load satellite image CSV from the same folder
-csv_path = image_root / "satelite_images.csv"
+# Load satellite image CSV
 satellite_images = pd.read_csv(csv_path)
 
 # Keep only images that still exist
 satellite_images["img_file"] = satellite_images["img_file"].map(
-    lambda f: Path(str(f)).name
+    lambda f: f"images/{Path(str(f)).name}"
 )
 
 satellite_images = satellite_images[
-    satellite_images["img_file"].isin(existing_images)
+    satellite_images["img_file"].map(
+        lambda f: Path(f).name in existing_images
+    )
 ].copy()
 
-# Update CSV
+# Save the cleaned CSV
 satellite_images.to_csv(csv_path, index=False)
 
-print(f"Existing images: {len(existing_images)}")
-print(f"EUMETSAT rows remaining: {len(EUMETSAT_dataset)}")
-print(f"Satellite CSV rows remaining: {len(satellite_images)}")
 
 
 
