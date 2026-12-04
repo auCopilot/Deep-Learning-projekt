@@ -1,10 +1,11 @@
 import html
-import json
 from pathlib import Path
 
 import folium
 import pandas as pd
 import requests
+
+from PARAMETERS import DMI_STATIONS_BY_PARAM
 
 # ============================== Settings ==============================
 
@@ -14,7 +15,6 @@ HERE = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd(
 PROJECT_DIR = next((p for p in [HERE, *HERE.parents] if (p / "Data" / "DMI").exists()), HERE)
 
 DMI_DIR = PROJECT_DIR / "Data" / "DMI"
-STATION_FILE = DMI_DIR / "selected_stations.json"
 OUTPUT_PATH = DMI_DIR / "dmi_temperature_stations.html"
 
 BASE_URL = "https://opendataapi.dmi.dk/v2/metObs/collections"
@@ -35,8 +35,7 @@ def get_features(collection, **params):
 
 # ============================== Load data ==============================
 
-with STATION_FILE.open(encoding="utf-8") as file:
-    selected = {str(s) for s in json.load(file)["stations_by_param"][PARAMETER]}
+selected = set(DMI_STATIONS_BY_PARAM[PARAMETER])
 
 names = {
     str(f["properties"]["stationId"]): f["properties"].get("name")
