@@ -6,8 +6,6 @@ Shared configuration for data processing, training, and model architecture.
 import torch
 from torch import nn
 from pathlib import Path
-
-
 # ---------------------------------------------------------------------------
 # Training and validation
 # ---------------------------------------------------------------------------
