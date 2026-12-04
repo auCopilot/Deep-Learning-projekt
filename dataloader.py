@@ -4,11 +4,14 @@ from PARAMETERS import *
 from torchvision import transforms
 from PIL import Image
 
+# Image transformation: Resize images to to CONV_IMAGE_SIZE (height, width) and convert to a tensor of shape [channel, height, width] 
+# with pixel values scaled to [0, 1].
 image_transform = transforms.Compose([
     transforms.Resize(CONV_IMAGE_SIZE),
-    transforms.ToTensor(),
+    transforms.ToTensor(), 
 ])
 
+# Loads an image from the given path, converts it to RGB, and applies the image transformation defined above.
 def decode_image(path):
     image = Image.open(path).convert("RGB")
     image = image_transform(image)
@@ -91,7 +94,7 @@ class WeatherDataset(Dataset):
         # Index weather observations by station and timestamp
         self.history_data = (
             self.data
-            .set_index(["station_id", "timestamp"])
+            .set_index(["station_id", "timestamp"]) # firstly by station_id, secondly by timestamp
             .sort_index()
         )
 
@@ -102,29 +105,29 @@ class WeatherDataset(Dataset):
             .to_dict()
         )
 
-        # Automatically identify timestamps with complete targets
+        # Automatically identify timestamps with complete targets.
         target_complete = (
-            self.data.groupby("timestamp")[self.target_columns]
-            .apply(lambda group: group.notna().all().all())
+            self.data.groupby("timestamp")[self.target_columns] # group by timestamp and select the target columns
+            .apply(lambda group: group.notna().all().all()) # Check if all target columns are not NaN for all stations at that timestamp
         )
 
         # Timestamps where every station has every input feature
         input_complete = (
-            self.data[self.feature_columns].notna().all(axis=1)
-            .groupby(self.data["timestamp"]).all()
+            self.data[self.feature_columns].notna().all(axis=1) # Check if all feature columns are not NaN for each row (station)
+            .groupby(self.data["timestamp"]).all() # Group by timestamp and check if all stations have complete input features
         )
 
         # Keep timestamps with sufficient historical data
-        available_timestamps = set(self.groups.keys())
+        available_timestamps = set(self.groups.keys()) 
 
         self.timestamps = []
 
         for timestamp in sorted(self.groups.keys()):
-
-            history_timestamps = pd.date_range(
-                end=timestamp,
-                periods=self.history_hours,
-                freq="h"
+            # Generate timestamps up until the current timestamp, going back history_hours
+            history_timestamps = pd.date_range( 
+                end=timestamp, 
+                periods=self.history_hours, # number of periods to generate
+                freq="h" # hourly frequency
             )
 
             # Check that all historical timestamps exist
@@ -134,7 +137,7 @@ class WeatherDataset(Dataset):
             )
 
             # Check that all future targets exist
-            targets_exist = target_complete.loc[timestamp]
+            targets_exist = target_complete.loc[timestamp] 
 
             # Check that all historical satellite images exist
             images_exist = all(
