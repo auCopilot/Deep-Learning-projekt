@@ -28,7 +28,8 @@ STEP = "10min"
 BBOX = (7.79, 54.03, 15.21, 58.17)
 SIZE = 256                   # image is SIZE x SIZE pixels
 
-OUT_DIR = Path("Data/EUMETView")
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+OUT_DIR = PROJECT_ROOT / "Data" / "EUMETSAT"
 IMAGE_DIR = OUT_DIR / "images"
 CSV_FILE = OUT_DIR / "satellite_images.csv"
 

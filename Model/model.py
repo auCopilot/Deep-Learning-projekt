@@ -4,9 +4,9 @@ import torch
 import torch.nn as nn
 
 from PARAMETERS import *
-from EUMETSAT_CNN_LSTM import EUMETSAT_CNN_LSTM
+from Model.eumetsat_cnn_lstm import EUMETSAT_CNN_LSTM
 from DMI_LSTM import DMI_LSTM
-from Fully_Connected_model import FullyConnectedModel
+from Model.fully_connected_model import FullyConnectedModel
 
 
 class FullModel(nn.Module):

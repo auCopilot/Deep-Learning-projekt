@@ -2,7 +2,7 @@ from train import train
 from validate import validate
 from PARAMETERS import *
 import os
-from model import FullModel
+from Model.model import FullModel
 
 # CREATE MODEL INSTANCE
 model = FullModel()
