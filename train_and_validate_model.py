@@ -4,6 +4,10 @@ from PARAMETERS import *
 import os
 from Model.model import FullModel
 
+# Create folder for RUN #, if it already exists, abort training
+if os.path.exists(f'Model/Run{RUN}'):
+    raise FileExistsError(f'Model/Run{RUN} already exists, specify new run')
+
 # CREATE MODEL INSTANCE
 model = FullModel()
 
@@ -25,11 +29,6 @@ optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE) # EDUCATED GU
 
 print()
 print("Starting Training...")
-
-
-# Create folder for RUN #, if it already exists, abort training
-if os.path.exists(f'Model/Run{RUN}'):
-    raise FileExistsError(f'Model/Run{RUN} already exists, specify new run')
 
 os.makedirs(f'Model/Run{RUN}')
 

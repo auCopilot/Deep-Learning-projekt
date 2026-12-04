@@ -5,3 +5,4 @@ metadata.json
 .DS_Store
 Satellite_Dataset/
 *.pyc
+Data/EUMETSAT/satellite_images.csv
