@@ -648,8 +648,8 @@ test_dataset = torch.utils.data.Subset(
 train_dataloader = DataLoader(
     train_dataset,
     batch_size=BATCH_SIZE,
-    shuffle=True
-)
+    shuffle=True,
+    num_workers= NUM_WORKERS)
 
 # Validation:
 # No shuffling is necessary because we only evaluate
@@ -658,7 +658,8 @@ train_dataloader = DataLoader(
 val_dataloader = DataLoader(
     val_dataset,
     batch_size=BATCH_SIZE,
-    shuffle=False
+    shuffle=False,
+    num_workers= NUM_WORKERS
 )
 
 # Testing:
@@ -668,7 +669,8 @@ val_dataloader = DataLoader(
 test_dataloader = DataLoader(
     test_dataset,
     batch_size=BATCH_SIZE,
-    shuffle=False
+    shuffle=False,
+    num_workers=NUM_WORKERS
 )
 
 

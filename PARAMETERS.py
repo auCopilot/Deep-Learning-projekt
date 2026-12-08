@@ -18,6 +18,7 @@ SHUFFLE = True
 TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+NUM_WORKERS = 6
 PATIENCE = 12  # Number of epochs to wait for improvement before early stopping
 HISTORY_HOURS = 24 #number of hours to use as input for prediction
 PREDICT_HOURS = 10 #number of hours to predict ahead
