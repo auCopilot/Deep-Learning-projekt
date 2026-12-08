@@ -20,7 +20,7 @@ def main():
     train_dataloader, val_dataloader, test_dataloader = create_dataloaders()
 
     # Create model, loss function, and optimizer.
-    model = FullModel()
+    model = FullModel().to(DEVICE)
     loss_fn = LOSS_FUNCTION
     optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
