@@ -7,10 +7,16 @@ from pathlib import Path
 
 # Image transformation: Resize images to to CONV_IMAGE_SIZE (height, width) and convert to a tensor of shape [channel, height, width] 
 # with pixel values scaled to [0, 1].
-image_transform = transforms.Compose([
-    transforms.Resize(CONV_IMAGE_SIZE),
-    transforms.ToTensor(), 
-])
+
+if RE_SIZE:
+    image_transform = transforms.Compose([
+        transforms.Resize(CONV_IMAGE_SIZE),
+        transforms.ToTensor(),
+    ])
+else:
+    image_transform = transforms.Compose([
+        transforms.ToTensor(),
+    ])
 
 # Loads an image from the given path, converts it to RGB, and applies the image transformation defined above.
 def decode_image(path):

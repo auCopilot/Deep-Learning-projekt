@@ -176,6 +176,7 @@ CONV_PROJECTION = {
     "out_features": CONV_EMBEDDING_SIZE,
 }
 CONV_IMAGE_SIZE = (256, 256)
+RE_SIZE = False
 
 CONV_LAYER_1 = {
     "in_channels": CONV1_INPUT_CHANNELS,
