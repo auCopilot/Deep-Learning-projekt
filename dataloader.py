@@ -1,69 +1,35 @@
+"""
+Dataset and DataLoaders for multimodal weather forecasting.
+
+Reads the tensors written by preprocess.py (run that first).
+"""
+
+import random
+
 import numpy as np
 import pandas as pd
 import torch
-from pathlib import Path
-from PIL import Image
-from torch.utils.data import DataLoader, Dataset
-from torchvision import transforms
+from torch.utils.data import DataLoader, Dataset, Subset
 
 from PARAMETERS import *
 
 
-# Image transformation: Resize images to to CONV_IMAGE_SIZE (height, width) and convert to a tensor of shape [channel, height, width] 
-# with pixel values scaled to [0, 1].
-
-if RE_SIZE:
-    image_transform = transforms.Compose([
-        transforms.Resize(CONV_IMAGE_SIZE),
-        transforms.ToTensor(),
-    ])
-else:
-    image_transform = transforms.Compose([
-        transforms.ToTensor(),
-    ])
-
-# Loads an image from the given path, converts it to RGB, and applies the image transformation defined above.
-def decode_image(path):
-    image = Image.open(path).convert("RGB")
-    image = image_transform(image)
-    return image
-
+TEMPERATURE_INDEX = FEATURE_COLUMNS.index("temp_dry")
 
 
 class WeatherDataset(Dataset):
     """
-    PyTorch Dataset for multimodal weather forecasting using DMI weather
-    station observations and EUMETSAT satellite imagery.
-
-    The dataset automatically determines valid prediction timestamps
-    from the provided DataFrame.
-
-    Args:
-        data (pd.DataFrame):
-            Preprocessed hourly dataset containing timestamps, station IDs,
-            weather observations, satellite image paths, and future
-            temperature targets.
-
-        feature_columns (list[str]):
-            Columns containing historical weather features.
-
-        target_columns (list[str]):
-            Columns containing future temperature targets.
-
-        history_hours (int):
-            Number of historical hourly observations to include.
+    One sample per valid prediction hour t.
 
     Returns:
         tuple:
             - timestamp (str): Prediction timestamp.
-            - images (torch.Tensor): Satellite image sequence,
-              shape [T, C, H, W].
-            - weather (torch.Tensor): Historical weather observations,
-              shape [N, T, F].
-            - station_ids (numpy.ndarray): Station identifiers,
-              shape [N].
-            - labels (torch.Tensor): Future temperature targets,
-              shape [N, P].
+            - images (torch.Tensor): Satellite images for the last
+              history_hours hours, shape [T, C, H, W], values in [0, 1].
+            - weather (torch.Tensor): Normalised weather observations for the
+              last history_hours hours, shape [N, T, F].
+            - labels (torch.Tensor): Temperature for the next predict_hours
+              hours, shape [N, P].
 
     Dimensions:
         T: Number of historical hours.
@@ -73,650 +39,190 @@ class WeatherDataset(Dataset):
         C, H, W: Image channels, height, and width.
     """
 
-    def __init__(
-        self,
-        data,
-        feature_columns,
-        target_columns,
-        history_hours
-    ):
-        self.data = data.copy()
-        self.feature_columns = feature_columns
-        self.target_columns = target_columns
+    def __init__(self, history_hours, predict_hours):
         self.history_hours = history_hours
+        self.predict_hours = predict_hours
 
-        # Ensure timestamps are datetime objects
-        self.data["timestamp"] = pd.to_datetime(self.data["timestamp"])
+        self.weather = torch.load(PROCESSED_DATA_DIR / "weather.pt")  # [hours, N, F]
+        metadata = torch.load(PROCESSED_DATA_DIR / "metadata.pt")
+        self.timestamps = pd.to_datetime(metadata["timestamps"], utc=True)
+        has_image = metadata["has_image"]
 
-        # Sort data chronologically
-        self.data = self.data.sort_values(
-            ["timestamp", "station_id"]
-        )
+        # The image file is large, so it is opened lazily with memory mapping
+        # (see self.images). This way each DataLoader worker opens the file
+        # itself instead of receiving a copy of all images.
+        self._images = None
 
-        # Group data by timestamp
-        self.groups = {
-            timestamp: group
-            for timestamp, group in self.data.groupby("timestamp")
-        }
+        # Normalisation statistics are set by create_dataloaders()
+        self.feature_mean = torch.zeros(len(FEATURE_COLUMNS))
+        self.feature_std = torch.ones(len(FEATURE_COLUMNS))
 
-        # Index weather observations by station and timestamp
-        self.history_data = (
-            self.data
-            .set_index(["station_id", "timestamp"]) # firstly by station_id, secondly by timestamp
-            .sort_index()
-        )
+        # Hours where every station has every feature and an image exists
+        input_complete = ~self.weather.isnan().any(dim=(1, 2)) & has_image
+        # Hours where every station has a temperature (used as target)
+        target_complete = ~self.weather[:, :, TEMPERATURE_INDEX].isnan().any(dim=1)
 
-        # Get satellite image paths
-        self.image_paths = (
-            self.data.groupby("timestamp")["img_file"]
-            .first()
-            .to_dict()
-        )
+        # Hour t is a valid sample if the history window [t - history_hours + 1, t]
+        # has complete inputs and the target window [t + 1, t + predict_hours]
+        # has complete temperatures.
+        self.valid_indices = [
+            t
+            for t in range(history_hours - 1, len(self.timestamps) - predict_hours)
+            if input_complete[t - history_hours + 1 : t + 1].all()
+            and target_complete[t + 1 : t + predict_hours + 1].all()
+        ]
 
-        # Automatically identify timestamps with complete targets.
-        target_complete = (
-            self.data.groupby("timestamp")[self.target_columns] # group by timestamp and select the target columns
-            .apply(lambda group: group.notna().all().all()) # Check if all target columns are not NaN for all stations at that timestamp
-        )
-
-        # Timestamps where every station has every input feature
-        input_complete = (
-            self.data[self.feature_columns].notna().all(axis=1) # Check if all feature columns are not NaN for each row (station)
-            .groupby(self.data["timestamp"]).all() # Group by timestamp and check if all stations have complete input features
-        )
-
-        # Keep timestamps with sufficient historical data
-        available_timestamps = set(self.groups.keys()) 
-
-        self.timestamps = []
-
-        for timestamp in sorted(self.groups.keys()):
-            # Generate timestamps up until the current timestamp, going back history_hours
-            history_timestamps = pd.date_range( 
-                end=timestamp, 
-                periods=self.history_hours, # number of periods to generate
-                freq="h" # hourly frequency
-            )
-
-            # Check that all historical timestamps exist
-            history_exists = all(
-                t in available_timestamps
-                for t in history_timestamps
-            )
-
-            # Check that all future targets exist
-            targets_exist = target_complete.loc[timestamp] 
-
-            # Check that all historical satellite images exist
-            images_exist = all(
-                t in self.image_paths
-                and pd.notna(self.image_paths[t])
-                for t in history_timestamps
-            )
-
-            # Check that no historical input value is missing
-            inputs_exist = all(
-                input_complete.get(t, False)
-                for t in history_timestamps
-            )
-
-            if history_exists and targets_exist and images_exist and inputs_exist:
-                self.timestamps.append(timestamp)
+    @property
+    def images(self):
+        if self._images is None:
+            self._images = torch.load(PROCESSED_DATA_DIR / "images.pt", mmap=True)
+        return self._images
 
     def __len__(self):
-        return len(self.timestamps)
+        return len(self.valid_indices)
 
     def __getitem__(self, idx):
+        t = self.valid_indices[idx]
+        history = slice(t - self.history_hours + 1, t + 1)
+        future = slice(t + 1, t + self.predict_hours + 1)
 
-        timestamp = self.timestamps[idx]
+        # [T, N, F] -> [N, T, F]
+        weather = (self.weather[history] - self.feature_mean) / self.feature_std
+        weather = weather.permute(1, 0, 2)
 
-        # Get current timestamp data
-        group = self.groups[timestamp]
+        # uint8 [T, C, H, W] -> float in [0, 1]
+        images = self.images[history].float() / 255
 
-        station_ids = group["station_id"].to_numpy()
-        N = len(station_ids)
+        # [P, N] -> [N, P]
+        labels = self.weather[future, :, TEMPERATURE_INDEX].T
 
-        # Get historical timestamps
-        history_timestamps = pd.date_range(
-            end=timestamp,
-            periods=self.history_hours,
-            freq="h"
-        )
-
-        # Retrieve historical weather observations for every station
-        history_index = pd.MultiIndex.from_product(
-            [station_ids, history_timestamps],
-            names=["station_id", "timestamp"]
-        )
-
-        history = self.history_data.reindex(history_index)
-
-        weather_array = history[self.feature_columns].to_numpy()
-
-        # Normalise with training statistics (from the split in the main script)
-        weather_array = (weather_array - self.feature_mean) / self.feature_std
-
-        weather = torch.tensor(
-            weather_array.reshape(
-                N,
-                self.history_hours,
-                len(self.feature_columns)
-            ),
-            dtype=torch.float32
-        )
-
-        # Load historical satellite images
-        image_paths = [
-            self.image_paths[t]
-            for t in history_timestamps
-        ]
-
-        images = torch.stack([
-            decode_image(path)
-            for path in image_paths
-        ])
-
-        # Retrieve future temperature targets
-        labels = torch.tensor(
-            group[self.target_columns].to_numpy(),
-            dtype=torch.float32
-        )
-
-        return (
-            timestamp.isoformat(),
-            images,
-            weather,
-            labels
-        )
+        return self.timestamps[t].isoformat(), images, weather, labels
 
 
-def create_dataloaders():
-    # Load data
-    DMI_dataset = pd.concat(
-        [pd.read_csv(path, dtype={"station_id": str}) for path in DMI_DATA],
-        ignore_index=True,
-    )
-    # Keep only the stations in DMI_STATIONS
-    DMI_dataset = DMI_dataset[DMI_dataset["station_id"].isin(DMI_STATIONS)].copy()
-
-    # Ensure all feature columns are numeric
-    DMI_dataset[FEATURE_COLUMNS] = DMI_dataset[FEATURE_COLUMNS].apply(
-        pd.to_numeric, errors="coerce"
-    )
-    # Humidity slightly above 100 is sensor saturation; clip to the physical maximum
-    DMI_dataset["humidity"] = DMI_dataset["humidity"].clip(upper=100)
-
-    # Create a filter for sensible feature values
-    valid_mask = (
-        DMI_dataset["temp_dry"].between(*VALID_TEMPERATURE_RANGE)
-        & DMI_dataset["humidity"].between(*VALID_HUMIDITY_RANGE)
-        & DMI_dataset["wind_speed"].between(*VALID_WIND_SPEED_RANGE)
-        & DMI_dataset["pressure"].between(*VALID_PRESSURE_RANGE)
-        & DMI_dataset["wind_dir_sin"].between(-1, 1)
-        & DMI_dataset["wind_dir_cos"].between(-1, 1)
-    )
-
-    # Mark invalid values as missing, but keep the rows so every timestamp has all stations
-    DMI_dataset.loc[~valid_mask, FEATURE_COLUMNS] = np.nan
-    EUMETSAT_dataset = pd.read_csv(EUMETSAT_DATA)
-
-    # Image folder and CSV file
-    image_root = EUMETSAT_IMAGE_ROOT
-    csv_path = EUMETSAT_DATA
-
-    # Find existing PNG images
-    existing_images = {
-        p.name for p in image_root.glob("*.png")
-        if p.is_file()
-    }
-
-    # Update image paths
-    EUMETSAT_dataset["img_file"] = EUMETSAT_dataset["img_file"].map(
-        lambda f: str(image_root / Path(str(f)).name)
-    )
-
-    # Keep only rows referencing images that exist
-    EUMETSAT_dataset = EUMETSAT_dataset[
-        EUMETSAT_dataset["img_file"].map(
-            lambda f: Path(f).name in existing_images
-        )
-    ].copy()
-
-    # Update the CSV
-    EUMETSAT_dataset.to_csv(csv_path, index=False)
+def get_week_start(timestamp):
+    """Monday 00:00 of the week the timestamp belongs to."""
+    return timestamp.normalize() - pd.Timedelta(days=timestamp.weekday())
 
 
-    DMI_dataset["timestamp"] = pd.to_datetime(DMI_dataset["timestamp"], utc = True)
-    EUMETSAT_dataset["timestamp"] = pd.to_datetime(EUMETSAT_dataset["timestamp"], utc = True)
-
-    print(EUMETSAT_dataset["timestamp"].min(), EUMETSAT_dataset["timestamp"].max(), len(EUMETSAT_dataset))
-    # Merge on timestamp
-    print("Merging DMI and EUMETSAT datasets... \n")
-    X = DMI_dataset.merge(EUMETSAT_dataset,
-                          on= "timestamp",
-                          how = "left",
-                          validate="many_to_one")
-
-    print(f"Rows without satellite image: {X['img_file'].isna().mean():.3f}")
-
-    X["timestamp"] = pd.to_datetime(X["timestamp"])
-
-    # Sort chronologically
-    X = X.sort_values("timestamp").reset_index(drop=True)
-    # --------------------------------------------------
-    # GENERATE TARGETS
-    # --------------------------------------------------
-
-    # Sort by station and timestamp
-    X = X.sort_values(
-        ["station_id", "timestamp"]
-    ).reset_index(drop=True)
-
-    # Check that observations are exactly one hour apart
-    time_diffs = X.groupby("station_id")["timestamp"].diff().dropna()
-
-    # if not (time_diffs == pd.Timedelta(hours=1)).all():
-    #     raise ValueError(
-    #         "Some stations do not have continuous hourly observations."
-    #     )
-
-    # Generate future temperature targets
-    for hour in range(1, PREDICT_HOURS + 1):
-        X[f"target_{hour}"] = (
-            X.groupby("station_id")["temp_dry"].shift(-hour)
-        )
-
-    # IMPORTANT:
-    # Do not drop rows with missing targets here.
-    # They may still be needed as historical weather observations.
+def get_season(week_start):
+    """Season of a week, decided by its Wednesday (avoids weeks spanning two seasons)."""
+    month = (week_start + pd.Timedelta(days=3)).month
+    if month in [12, 1, 2]:
+        return "Winter"
+    if month in [3, 4, 5]:
+        return "Spring"
+    if month in [6, 7, 8]:
+        return "Summer"
+    return "Autumn"
 
 
-    # --------------------------------------------------
-    # CREATE FULL DATASET
-    # --------------------------------------------------
+def split_timestamps(timestamps):
+    """
+    Split prediction timestamps into train, validation and test.
 
-    full_dataset = WeatherDataset(
-        X,
-        FEATURE_COLUMNS,
-        TARGET_COLUMNS,
-        HISTORY_HOURS
-    )
+    - Training: every year except the newest. The targets of a training sample
+      must also lie before the evaluation year.
+    - Validation/test: the newest year, split into whole weeks. Within each
+      season, the weeks are shuffled (fixed seed) and divided roughly in half.
+    """
+    years = sorted({t.year for t in timestamps})
+    if len(years) < 2:
+        raise ValueError("At least two years of valid data are required.")
 
-    # We need random to distribute complete weeks between
-    # validation and testing in a reproducible way.
-    import random
-
-    #---------------------------------------------------
-    # SPLIT DATASET INTO TRAIN, VALIDATION, AND TEST
-    #---------------------------------------------------
-
-
-    # --------------------------------------------------
-    # 1. IDENTIFY AVAILABLE YEARS
-    # --------------------------------------------------
-
-    # Get all valid prediction timestamps from our WeatherDataset.
-    # These timestamps have already passed the dataset's checks for
-    # historical observations, satellite images and future targets.
-    timestamps = sorted(full_dataset.timestamps)
-
-    # Find every year represented in the valid timestamps.
-    # For example: [2022, 2023, 2024, 2025]
-    available_years = sorted({
-        timestamp.year for timestamp in timestamps
-    })
-
-    # We need at least two years:
-    # one or more years for training and one year for evaluation.
-    if len(available_years) < 2:
-        raise ValueError(
-            "At least two years of valid data are required."
-        )
-
-    # Automatically reserve the newest year for validation/testing.
-    # All earlier years will be used for training.
-    TRAIN_YEARS = available_years[:-1]
-    EVAL_YEAR = available_years[-1]
-
-    print(f"Training years: {TRAIN_YEARS}")
-    print(f"Evaluation year: {EVAL_YEAR}")
-
-
-    # --------------------------------------------------
-    # 2. DEFINE THE TRAINING AND EVALUATION PERIODS
-    # --------------------------------------------------
-
-    # The first instant of the evaluation year.
-    # Our timestamps are UTC, as established earlier in dataloader.py.
-    eval_start = pd.Timestamp(
-        year=EVAL_YEAR,
-        month=1,
-        day=1,
-        tz="UTC"
-    )
-
-    # The maximum number of hours into the future that we predict.
+    train_years, eval_year = years[:-1], years[-1]
+    eval_start = pd.Timestamp(year=eval_year, month=1, day=1, tz="UTC")
     horizon = pd.Timedelta(hours=PREDICT_HOURS)
 
-    # TRAINING:
-    # Include all valid timestamps from every training year.
-    #
-    # IMPORTANT:
-    # The future targets of a training sample must also belong
-    # entirely to the training period.
-    #
-    # For example, if we predict 6 hours ahead, a prediction at
-    # 22:00 on December 31 would be excluded because some targets
-    # would fall in the evaluation year.
+    train = [t for t in timestamps if t.year in train_years and t + horizon < eval_start]
+    evaluation = [t for t in timestamps if t.year == eval_year]
+    if not train or not evaluation:
+        raise ValueError("Training or evaluation dataset is empty.")
 
-    train_timestamps = [
-        t for t in timestamps
-        if t.year in TRAIN_YEARS
-        and t + horizon < eval_start
-    ]
+    # Group evaluation weeks by season
+    season_weeks = {"Winter": [], "Spring": [], "Summer": [], "Autumn": []}
+    for week in sorted({get_week_start(t) for t in evaluation}):
+        season_weeks[get_season(week)].append(week)
 
-    # EVALUATION:
-    # All valid prediction timestamps in the newest year.
-    # We will later distribute these timestamps into complete weeks.
-    eval_timestamps = [
-        t for t in timestamps
-        if t.year == EVAL_YEAR
-    ]
-
-    # Check that we have enough data for both periods.
-    if not train_timestamps or not eval_timestamps:
-        raise ValueError(
-            "Training or evaluation dataset is empty."
-        )
-
-
-    # --------------------------------------------------
-    # 3. GROUP EVALUATION TIMESTAMPS INTO WEEKS
-    # --------------------------------------------------
-
-    # This function finds the Monday belonging to the week
-    # in which a particular timestamp occurs.
-    #
-    # For example:
-    # Wednesday 2025-06-11 -> Monday 2025-06-09
-
-    def get_week_start(timestamp):
-
-        return (
-            timestamp.normalize()
-            - pd.Timedelta(days=timestamp.weekday())
-        )
-
-
-    # Find every unique week represented in the evaluation year.
-    #
-    # Using a set ensures that a week is only included once,
-    # even though it contains many hourly timestamps.
-
-    eval_weeks = sorted({
-        get_week_start(t)
-        for t in eval_timestamps
-    })
-
-
-    # --------------------------------------------------
-    # 4. GROUP WEEKS BY SEASON
-    # --------------------------------------------------
-
-    # Create four separate lists to hold the weeks.
-    season_weeks = {
-        "Winter": [],
-        "Spring": [],
-        "Summer": [],
-        "Autumn": []
-    }
-
-    # Assign each week to a season.
-    #
-    # We use Wednesday (the middle of the week) to determine
-    # the season. This avoids assigning a week to two seasons
-    # when it crosses a month or season boundary.
-
-    for week in eval_weeks:
-
-        middle_of_week = week + pd.Timedelta(days=3)
-        month = middle_of_week.month
-
-        if month in [12, 1, 2]:
-            season = "Winter"
-
-        elif month in [3, 4, 5]:
-            season = "Spring"
-
-        elif month in [6, 7, 8]:
-            season = "Summer"
-
-        else:
-            season = "Autumn"
-
-        season_weeks[season].append(week)
-
-
-    # --------------------------------------------------
-    # 5. SPLIT EACH SEASON INTO VALIDATION AND TEST WEEKS
-    # --------------------------------------------------
-
-    # We use a fixed random seed so that the same weeks
-    # are assigned to validation and testing every time
-    # we run the dataloader.
+    # Split each season's weeks between validation and test
     rng = random.Random(42)
-
-    val_weeks = set()
-    test_weeks = set()
-
-    # Split each season independently.
-    #
-    # This ensures that both validation and testing contain
-    # weeks from winter, spring, summer and autumn.
+    val_weeks, test_weeks = set(), set()
 
     for season, weeks in season_weeks.items():
-
-        # Work on a copy so that the original list is unchanged.
-        weeks = weeks.copy()
-
-        # Randomly shuffle the weeks within this season.
-        rng.shuffle(weeks)
-
-        # We need at least two weeks to put at least one week
-        # into each dataset.
         if len(weeks) < 2:
-            raise ValueError(
-                f"Not enough weeks in {season} to split "
-                "between validation and testing."
-            )
+            raise ValueError(f"Not enough weeks in {season} to split between validation and testing.")
 
-        # Allocate approximately half of the weeks to testing.
-        # The remaining weeks will be used for validation.
+        weeks = weeks.copy()
+        rng.shuffle(weeks)
         n_test = len(weeks) // 2
-
-        # Assign the first half to testing.
         test_weeks.update(weeks[:n_test])
-
-        # Assign the remaining weeks to validation.
         val_weeks.update(weeks[n_test:])
 
-
-    # --------------------------------------------------
-    # 6. ASSIGN TIMESTAMPS TO VALIDATION AND TESTING
-    # --------------------------------------------------
-
-    # Every timestamp belongs to the dataset assigned to
-    # its corresponding week.
-    #
-    # We split using the prediction timestamp, not the
-    # timestamps of the future temperature targets.
-
-    val_timestamps = [
-        t for t in eval_timestamps
-        if get_week_start(t) in val_weeks
-    ]
-
-    test_timestamps = [
-        t for t in eval_timestamps
-        if get_week_start(t) in test_weeks
-    ]
-
-
-    # --------------------------------------------------
-    # 7. NORMALISATION
-    # --------------------------------------------------
-
-    # Calculate the mean and standard deviation using
-    # ONLY observations from the training period.
-    #
-    # We must not use evaluation-year weather statistics,
-    # since that would introduce information from the
-    # evaluation period into preprocessing.
-
-    train_rows = X["timestamp"] < eval_start
-
-    feature_mean = X.loc[
-        train_rows, FEATURE_COLUMNS
-    ].mean()
-
-    feature_std = X.loc[
-        train_rows, FEATURE_COLUMNS
-    ].std()
-
-    # Avoid division by zero for constant features.
-    # Replace undefined standard deviations with 1 as well.
-    feature_std = feature_std.replace(0, 1).fillna(1)
-
-    # Assign the training statistics to the full dataset.
-    # All three subsets will therefore use identical
-    # normalisation parameters.
-    full_dataset.feature_mean = feature_mean.to_numpy()
-    full_dataset.feature_std = feature_std.to_numpy()
-
-
-    # --------------------------------------------------
-    # 8. CREATE DATASET INDICES
-    # --------------------------------------------------
-
-    # WeatherDataset contains all valid timestamps.
-    # We need to find which indices correspond to each split.
-
-    def get_indices(target_timestamps):
-
-        timestamp_set = set(target_timestamps)
-
-        return [
-            i
-            for i, t in enumerate(full_dataset.timestamps)
-            if t in timestamp_set
-        ]
-
-
-    train_indices = get_indices(train_timestamps)
-    val_indices = get_indices(val_timestamps)
-    test_indices = get_indices(test_timestamps)
-
-
-    # --------------------------------------------------
-    # 9. CREATE PYTORCH SUBSETS
-    # --------------------------------------------------
-
-    # Each Subset references the same WeatherDataset,
-    # but only accesses the indices belonging to its split.
-
-    train_dataset = torch.utils.data.Subset(
-        full_dataset,
-        train_indices
-    )
-
-    val_dataset = torch.utils.data.Subset(
-        full_dataset,
-        val_indices
-    )
-
-    test_dataset = torch.utils.data.Subset(
-        full_dataset,
-        test_indices
-    )
-
-
-    # --------------------------------------------------
-    # 10. CREATE DATALOADERS
-    # --------------------------------------------------
-
-    # Training:
-    # Shuffle the samples during training to avoid learning
-    # from the order in which the samples are presented.
-
-    # Shared multiprocessing settings for all DataLoaders.
-    # prefetch_factor=1 limits queued image batches and helps control RAM usage.
-    loader_options = {
-        "num_workers": NUM_WORKERS,
-        "persistent_workers": NUM_WORKERS > 0,
-        "pin_memory": torch.cuda.is_available(),
-    }
-
-    if NUM_WORKERS > 0:
-        loader_options["prefetch_factor"] = 1
-
-    train_dataloader = DataLoader(
-        train_dataset,
-        batch_size=BATCH_SIZE,
-        shuffle=True,
-        **loader_options,
-    )
-
-    # Validation:
-    # No shuffling is necessary because we only evaluate
-    # the model and do not update its weights.
-
-    val_dataloader = DataLoader(
-        val_dataset,
-        batch_size=BATCH_SIZE,
-        shuffle=False,
-        **loader_options,
-    )
-
-    # Testing:
-    # Keep the order unchanged for easier evaluation
-    # and comparison of predictions.
-
-    test_dataloader = DataLoader(
-        test_dataset,
-        batch_size=BATCH_SIZE,
-        shuffle=False,
-        **loader_options,
-    )
-
-
-    # --------------------------------------------------
-    # 11. PRINT DATASET INFORMATION
-    # --------------------------------------------------
+    val = [t for t in evaluation if get_week_start(t) in val_weeks]
+    test = [t for t in evaluation if get_week_start(t) in test_weeks]
 
     print("\nDATASET SPLIT")
     print("------------------------------")
+    print(f"Training years: {train_years}")
+    print(f"Evaluation year: {eval_year}")
+    print(f"\nTraining weeks: {len({get_week_start(t) for t in train})}")
+    print(f"Validation weeks: {len(val_weeks)}")
+    print(f"Testing weeks: {len(test_weeks)}")
+    print("\nWEEK DISTRIBUTION")
+    print("------------------------------")
+    for season, weeks in season_weeks.items():
+        print(
+            f"{season}: {len(weeks)} total weeks, "
+            f"{sum(w in val_weeks for w in weeks)} validation, "
+            f"{sum(w in test_weeks for w in weeks)} testing"
+        )
 
-    print(f"Training years: {TRAIN_YEARS}")
-    print(f"Evaluation year: {EVAL_YEAR}")
+    return train, val, test, eval_start
+
+
+def create_dataloaders():
+    dataset = WeatherDataset(HISTORY_HOURS, PREDICT_HOURS)
+
+    # Prediction timestamp of every sample, in dataset order
+    sample_timestamps = [dataset.timestamps[t] for t in dataset.valid_indices]
+    train, val, test, eval_start = split_timestamps(sample_timestamps)
+
+    # Normalise with statistics from the training period only, so no
+    # information from the evaluation year leaks into preprocessing.
+    train_hours = torch.tensor(dataset.timestamps < eval_start)
+    train_weather = dataset.weather[train_hours]
+    train_weather = train_weather.reshape(-1, len(FEATURE_COLUMNS)).double().numpy()
+    feature_mean = np.nanmean(train_weather, axis=0)
+    feature_std = np.nanstd(train_weather, axis=0, ddof=1)
+    feature_std = np.where((feature_std == 0) | np.isnan(feature_std), 1, feature_std)
+
+    dataset.feature_mean = torch.tensor(feature_mean, dtype=torch.float32)
+    dataset.feature_std = torch.tensor(feature_std, dtype=torch.float32)
+
+    # Indices into the dataset for each split
+    def get_indices(split_timestamps):
+        split_timestamps = set(split_timestamps)
+        return [i for i, t in enumerate(sample_timestamps) if t in split_timestamps]
+
+    train_dataset = Subset(dataset, get_indices(train))
+    val_dataset = Subset(dataset, get_indices(val))
+    test_dataset = Subset(dataset, get_indices(test))
 
     print(f"\nTraining samples: {len(train_dataset)}")
     print(f"Validation samples: {len(val_dataset)}")
     print(f"Testing samples: {len(test_dataset)}")
 
-    print(f"\nTraining weeks: {len(set(get_week_start(t) for t in train_timestamps))}")
-    print(f"Validation weeks: {len(val_weeks)}")
-    print(f"Testing weeks: {len(test_weeks)}")
+    # prefetch_factor=1 limits queued image batches and helps control RAM usage.
+    loader_options = {
+        "batch_size": BATCH_SIZE,
+        "num_workers": NUM_WORKERS,
+        "persistent_workers": NUM_WORKERS > 0,
+        "pin_memory": torch.cuda.is_available(),
+    }
+    if NUM_WORKERS > 0:
+        loader_options["prefetch_factor"] = 1
 
-    print("\nWEEK DISTRIBUTION")
-    print("------------------------------")
-
-    for season in season_weeks:
-
-        print(
-            f"{season}: "
-            f"{len(season_weeks[season])} total weeks, "
-            f"{sum(1 for w in val_weeks if w in season_weeks[season])} validation, "
-            f"{sum(1 for w in test_weeks if w in season_weeks[season])} testing"
-        )
+    train_dataloader = DataLoader(train_dataset, shuffle=True, **loader_options)
+    val_dataloader = DataLoader(val_dataset, shuffle=False, **loader_options)
+    test_dataloader = DataLoader(test_dataset, shuffle=False, **loader_options)
 
     return train_dataloader, val_dataloader, test_dataloader

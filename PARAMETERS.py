@@ -13,12 +13,12 @@ import numpy as np
 RUN = 1
 LEARNING_RATE = 0.001
 EPOCHS = 100
-BATCH_SIZE = 32
+BATCH_SIZE = 8
 SHUFFLE = True
 TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-NUM_WORKERS = 6
+NUM_WORKERS = 2
 PATIENCE = 12  # Number of epochs to wait for improvement before early stopping
 HISTORY_HOURS = 24 #number of hours to use as input for prediction
 PREDICT_HOURS = 10 #number of hours to predict ahead
@@ -54,6 +54,9 @@ EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
 EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
 EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR / "images"
 
+# Tensors written by preprocess.py and read by dataloader.py
+PROCESSED_DATA_DIR = DATA_DIR / "processed"
+
 # ---------------------------------------------------------------------------
 # DMI data
 # ---------------------------------------------------------------------------
@@ -63,12 +66,15 @@ VALID_TEMPERATURE_RANGE = (-40, 40) # Celcius
 VALID_HUMIDITY_RANGE = (0, 100) # Percent
 VALID_WIND_SPEED_RANGE = (0, 55) # m/s
 VALID_PRESSURE_RANGE = (900, 1100) # hPa
+# Gaps in a station's data of at most this many hours are filled by linear interpolation
+MAX_INTERPOLATION_GAP_HOURS = 3
 # Model input features, with wind direction represented as sine and cosine.
 FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
+# Excluded because of many long gaps in their data: 06032, 06049, 06108
 DMI_STATIONS = [
-    "06019", "06030", "06031", "06032", "06041", "06049", "06056", "06058",
+    "06019", "06030", "06031", "06041", "06056", "06058",
     "06060", "06065", "06068", "06070", "06072", "06073", "06080",
-    "06081", "06082", "06096", "06102", "06104", "06108", "06109", "06110",
+    "06081", "06082", "06096", "06102", "06104", "06109", "06110",
     "06116", "06118", "06119", "06120", "06123", "06124", "06126", "06135",
     "06138", "06141", "06147", "06149", "06151", "06188",
 ]
