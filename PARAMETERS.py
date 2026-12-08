@@ -11,14 +11,14 @@ import numpy as np
 # Training and validation
 # ---------------------------------------------------------------------------
 RUN = 1
-LEARNING_RATE = 0.01
+LEARNING_RATE = 0.001
 EPOCHS = 100
-BATCH_SIZE = 4
+BATCH_SIZE = 32
 SHUFFLE = True
 TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-PATIENCE = 10  # Number of epochs to wait for improvement before early stopping
+PATIENCE = 12  # Number of epochs to wait for improvement before early stopping
 HISTORY_HOURS = 24 #number of hours to use as input for prediction
 PREDICT_HOURS = 10 #number of hours to predict ahead
 
@@ -134,7 +134,7 @@ DMI_EXCLUDED_STATION_COUNT = 6
 # ---------------------------------------------------------------------------
 DMI_LSTM_INPUT_SIZE = DMI_N_FEATURES * N_LOCATIONS
 DMI_LSTM_HIDDEN_SIZE = 64
-DMI_LSTM_NUM_LAYERS = 5
+DMI_LSTM_NUM_LAYERS = 2
 DMI_LSTM_PARAMS = {
     "input_size": DMI_LSTM_INPUT_SIZE,
     "hidden_size": DMI_LSTM_HIDDEN_SIZE,
@@ -145,39 +145,52 @@ DMI_LSTM_PARAMS = {
 # ---------------------------------------------------------------------------
 # EUMETSAT CNN
 # ---------------------------------------------------------------------------
+
 CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE = 1
 CONV_EMBEDDING_SIZE = 128
 
-# Block 1
+# Block 1: 3 -> 32 channels
 CONV1_INPUT_CHANNELS = 3
 CONV1_OUTPUT_CHANNELS = 32
 CONV1_KERNEL_SIZE = 3
 CONV1_STRIDE = 1
 CONV1_PADDING = 1
-
 CONV1_MAXPOOL_KERNEL_SIZE = 2
 CONV1_MAXPOOL_STRIDE = 2
 
-# Block 2
+# Block 2: 32 -> 64 channels
 CONV2_INPUT_CHANNELS = CONV1_OUTPUT_CHANNELS
 CONV2_OUTPUT_CHANNELS = 64
 CONV2_KERNEL_SIZE = 3
 CONV2_STRIDE = 1
 CONV2_PADDING = 1
-
 CONV2_MAXPOOL_KERNEL_SIZE = 2
 CONV2_MAXPOOL_STRIDE = 2
 
-# Global average pooling and embedding projection.
-CONV_GLOBAL_POOL = {"output_size": CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE}
+# Block 3: 64 -> 128 channels
+CONV3_INPUT_CHANNELS = CONV2_OUTPUT_CHANNELS
+CONV3_OUTPUT_CHANNELS = 128
+CONV3_KERNEL_SIZE = 3
+CONV3_STRIDE = 1
+CONV3_PADDING = 1
+CONV3_MAXPOOL_KERNEL_SIZE = 2
+CONV3_MAXPOOL_STRIDE = 2
 
-CONV_PROJECTION = {
-    "in_features": CONV2_OUTPUT_CHANNELS * CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE**2,
-    "out_features": CONV_EMBEDDING_SIZE,
+# Global average pooling
+CONV_GLOBAL_POOL = {
+    "output_size": CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE
 }
+
+# Projection from CNN features to embedding
+CONV_PROJECTION = {
+    "in_features": CONV3_OUTPUT_CHANNELS,
+    "out_features": CONV_EMBEDDING_SIZE
+}
+
 CONV_IMAGE_SIZE = (256, 256)
 RE_SIZE = False
 
+# Layer 1
 CONV_LAYER_1 = {
     "in_channels": CONV1_INPUT_CHANNELS,
     "out_channels": CONV1_OUTPUT_CHANNELS,
@@ -185,11 +198,13 @@ CONV_LAYER_1 = {
     "stride": CONV1_STRIDE,
     "padding": CONV1_PADDING,
 }
+
 CONV_LAYER_1_POOL = {
     "kernel_size": CONV1_MAXPOOL_KERNEL_SIZE,
     "stride": CONV1_MAXPOOL_STRIDE,
 }
 
+# Layer 2
 CONV_LAYER_2 = {
     "in_channels": CONV2_INPUT_CHANNELS,
     "out_channels": CONV2_OUTPUT_CHANNELS,
@@ -197,9 +212,24 @@ CONV_LAYER_2 = {
     "stride": CONV2_STRIDE,
     "padding": CONV2_PADDING,
 }
+
 CONV_LAYER_2_POOL = {
     "kernel_size": CONV2_MAXPOOL_KERNEL_SIZE,
     "stride": CONV2_MAXPOOL_STRIDE,
+}
+
+# Layer 3
+CONV_LAYER_3 = {
+    "in_channels": CONV3_INPUT_CHANNELS,
+    "out_channels": CONV3_OUTPUT_CHANNELS,
+    "kernel_size": CONV3_KERNEL_SIZE,
+    "stride": CONV3_STRIDE,
+    "padding": CONV3_PADDING,
+}
+
+CONV_LAYER_3_POOL = {
+    "kernel_size": CONV3_MAXPOOL_KERNEL_SIZE,
+    "stride": CONV3_MAXPOOL_STRIDE,
 }
 
 
@@ -208,7 +238,7 @@ CONV_LAYER_2_POOL = {
 # ---------------------------------------------------------------------------
 EUMETSAT_CNN_LSTM_INPUT_SIZE = CONV_EMBEDDING_SIZE
 EUMETSAT_CNN_LSTM_HIDDEN_SIZE = 64
-EUMETSAT_CNN_LSTM_NUM_LAYERS = 5
+EUMETSAT_CNN_LSTM_NUM_LAYERS = 2
 
 EUMETSAT_LSTM_PARAMS = {
     "input_size": EUMETSAT_CNN_LSTM_INPUT_SIZE,

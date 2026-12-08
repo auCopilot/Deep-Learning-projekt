@@ -1,69 +1,163 @@
+import json
+import pandas as pd
+
+from PARAMETERS import *
 from train import train
 from validate import validate
-from PARAMETERS import *
-import os
 from Model.model import FullModel
-
-# Create folder for RUN #, if it already exists, abort training
-if os.path.exists(f'Model/Run{RUN}'):
-    raise FileExistsError(f'Model/Run{RUN} already exists, specify new run')
-
-# CREATE MODEL INSTANCE
-model = FullModel()
-
 from dataloader import val_dataloader, train_dataloader
 
-# Losses and "accuracies" for training and validation
-train_losses = []
 
-val_losses = []
+# Create folder for this run. Stop if it already exists.
+run_directory = Path("Model") / f"Run{RUN}"
+if run_directory.exists():
+    raise FileExistsError(f"{run_directory} already exists, specify a new RUN")
 
-# Initialize best loss as infinite
-best_val_loss = np.inf
+run_directory.mkdir(parents=True)
 
-
-# Define optimizer and loss from torch:
+# Create model, loss function, and optimizer.
+model = FullModel()
 loss_fn = LOSS_FUNCTION
-optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE) # EDUCATED GUESS
+optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
+train_losses = []
+val_losses = []
+best_val_loss = np.inf
+consecutive = 0
 
 print()
 print("Starting Training...")
 
-os.makedirs(f'Model/Run{RUN}')
-
-# Check if already trained model exsist in directory
-for t in range(EPOCHS):
-    print(f"Epoch {t + 1}\n-------------------------------")
+for epoch in range(EPOCHS):
+    print(f"Epoch {epoch + 1}\n-------------------------------")
     train_loss = train(train_dataloader, model, optimizer)
-    print("Validating")
 
+    print("Validating")
     val_loss = validate(val_dataloader, model)
-    val_losses.append(val_loss)
 
     train_losses.append(train_loss)
     val_losses.append(val_loss)
-    # Check validation losses, if better, set consecutive to 0
+
     if val_loss < best_val_loss:
         best_val_loss = val_loss
         consecutive = 0
-        # Save the best model's parameters
-        torch.save(model.state_dict(), f"Model/Run{RUN}/best_model.pth")
-
+        torch.save(model.state_dict(), run_directory / "best_model.pth")
     else:
         consecutive += 1
         if consecutive >= PATIENCE:
             print("Early Stopping")
             break
 
-# Save training and validation losses
+# Save training and validation losses.
 losses_df = pd.DataFrame({
     "epoch": range(1, len(train_losses) + 1),
     "train_loss": train_losses,
-    "val_loss": val_losses[-len(train_losses):]
+    "val_loss": val_losses,
 })
+losses_path = run_directory / "losses.csv"
+losses_df.to_csv(losses_path, index=False)
+print(f"Losses saved to {losses_path}")
 
-losses_df.to_csv(f"Model/Run{RUN}/losses.csv", index=False)
+# Save the settings used for this run in a straightforward nested dictionary.
+hyperparameters = {
+    "run": RUN,
+    "training": {
+        "learning_rate": LEARNING_RATE,
+        "epochs": EPOCHS,
+        "batch_size": BATCH_SIZE,
+        "shuffle": SHUFFLE,
+        "train_validation_split": list(TRAIN_VALIDATION_SPLIT),
+        "loss_function": "MSELoss",
+        "patience": PATIENCE,
+        "device": str(DEVICE),
+        "history_hours": HISTORY_HOURS,
+        "predict_hours": PREDICT_HOURS,
+    },
+    "optimizer": {
+        "name": "Adam",
+        "settings": optimizer.defaults,
+    },
+    "data": {
+        "dmi": {
+            "files": [str(path) for path in DMI_DATA],
+            "features": FEATURE_COLUMNS,
+            "stations": DMI_STATIONS,
+            "station_count": N_LOCATIONS,
+            "country": DMI_COUNTRY,
+            "require_all_parameters": DMI_REQUIRE_ALL_PARAMETERS,
+            "excluded_regions": DMI_EXCLUDED_REGIONS,
+            "excluded_station_count": DMI_EXCLUDED_STATION_COUNT,
+            "raw_parameters": DMI_PARAMETERS,
+            "valid_ranges": {
+                "temperature": list(VALID_TEMPERATURE_RANGE),
+                "humidity": list(VALID_HUMIDITY_RANGE),
+                "wind_speed": list(VALID_WIND_SPEED_RANGE),
+                "pressure": list(VALID_PRESSURE_RANGE),
+            },
+        },
+        "eumetsat": {
+            "metadata_file": str(EUMETSAT_DATA),
+            "image_directory": str(EUMETSAT_IMAGE_ROOT),
+            "image_size": list(CONV_IMAGE_SIZE),
+            "resize": RE_SIZE,
+        },
+    },
+    "model": {
+        "dmi_lstm": {
+            "input_size": DMI_LSTM_INPUT_SIZE,
+            "hidden_size": DMI_LSTM_HIDDEN_SIZE,
+            "num_layers": DMI_LSTM_NUM_LAYERS,
+        },
+        "eumetsat_cnn": {
+            "input_channels": CONV1_INPUT_CHANNELS,
+            "embedding_size": CONV_EMBEDDING_SIZE,
+            "blocks": [
+                {
+                    "in_channels": CONV1_INPUT_CHANNELS,
+                    "out_channels": CONV1_OUTPUT_CHANNELS,
+                    "kernel_size": CONV1_KERNEL_SIZE,
+                    "stride": CONV1_STRIDE,
+                    "padding": CONV1_PADDING,
+                    "pool_kernel_size": CONV1_MAXPOOL_KERNEL_SIZE,
+                    "pool_stride": CONV1_MAXPOOL_STRIDE,
+                },
+                {
+                    "in_channels": CONV2_INPUT_CHANNELS,
+                    "out_channels": CONV2_OUTPUT_CHANNELS,
+                    "kernel_size": CONV2_KERNEL_SIZE,
+                    "stride": CONV2_STRIDE,
+                    "padding": CONV2_PADDING,
+                    "pool_kernel_size": CONV2_MAXPOOL_KERNEL_SIZE,
+                    "pool_stride": CONV2_MAXPOOL_STRIDE,
+                },
+                {
+                    "in_channels": CONV3_INPUT_CHANNELS,
+                    "out_channels": CONV3_OUTPUT_CHANNELS,
+                    "kernel_size": CONV3_KERNEL_SIZE,
+                    "stride": CONV3_STRIDE,
+                    "padding": CONV3_PADDING,
+                    "pool_kernel_size": CONV3_MAXPOOL_KERNEL_SIZE,
+                    "pool_stride": CONV3_MAXPOOL_STRIDE,
+                },
+            ],
+            "global_average_pool_size": CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE,
+            "projection": CONV_PROJECTION,
+        },
+        "eumetsat_cnn_lstm": {
+            "input_size": EUMETSAT_CNN_LSTM_INPUT_SIZE,
+            "hidden_size": EUMETSAT_CNN_LSTM_HIDDEN_SIZE,
+            "num_layers": EUMETSAT_CNN_LSTM_NUM_LAYERS,
+        },
+        "prediction_head": {
+            "input_size": FC_INPUT_SIZE,
+            "hidden_size": FC_HIDDEN_SIZE_1,
+            "output_size": FC_OUT_FEATURES,
+        },
+    },
+}
 
-print(f"Losses saved to Model/Run{RUN}/losses.csv")
+with (run_directory / "hyperparameters.json").open("w", encoding="utf-8") as json_file:
+    json.dump(hyperparameters, json_file, indent=4, ensure_ascii=False)
+
+print(f"Hyperparameters saved to {run_directory / 'hyperparameters.json'}")
 print("Done!")
