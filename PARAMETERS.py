@@ -13,7 +13,7 @@ import numpy as np
 RUN = 28  # Run27 (Colab): same setup as below. Run24: test run, 5 epochs
 LEARNING_RATE = 0.001
 EPOCHS = 100
-BATCH_SIZE = 8
+BATCH_SIZE = 16
 SHUFFLE = True
 TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
 LOSS_FUNCTION = nn.MSELoss()
