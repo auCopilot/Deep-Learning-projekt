@@ -23,9 +23,9 @@ class EUMETSAT_CNN(nn.Module):
         self.features = nn.Sequential(
 
             # Block 1
-            nn.Conv2d(**CONV_LAYER_1),
+            nn.Conv2d(**CONV_LAYER_1), # **CONV_LAYER_1 unpacks the parameters defined in PARAMETERS.py for the first convolutional layer
             nn.ReLU(),
-            nn.MaxPool2d(**CONV_LAYER_1_POOL),
+            nn.MaxPool2d(**CONV_LAYER_1_POOL), 
 
             # Block 2
             nn.Conv2d(**CONV_LAYER_2),
