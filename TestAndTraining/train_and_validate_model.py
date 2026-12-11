@@ -2,10 +2,10 @@ import json
 import pandas as pd
 
 from PARAMETERS import *
-from train import train
+from TestAndTraining.train import train
 from validate import validate
 from Model.model import FullModel
-from dataloader import create_dataloaders
+from TestAndTraining.dataloader import create_dataloaders
 
 
 def main():

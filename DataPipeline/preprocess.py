@@ -3,7 +3,7 @@ Preprocess DMI weather data and EUMETSAT satellite images into tensors
 that the dataloader can read directly.
 
 Run once (and again whenever the raw data changes):
-    python preprocess.py
+    python -m DataPipeline.preprocess
 
 Everything is placed on one hourly time grid, so index t means the same
 hour in all saved files:

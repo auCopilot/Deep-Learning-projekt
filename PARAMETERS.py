@@ -58,7 +58,7 @@ EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
 EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
 EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR / "images"
 
-# Tensors written by preprocess.py and read by dataloader.py
+# Tensors written by DataPipeline.preprocess and read by TestAndTraining.dataloader
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
 
 # ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 """
 Dataset and DataLoaders for multimodal weather forecasting.
 
-Reads the tensors written by preprocess.py (run that first).
+Reads the tensors written by DataPipeline.preprocess (run that first).
 """
 import random
 import pandas as pd
