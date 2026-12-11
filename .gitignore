@@ -8,3 +8,6 @@ Satellite_Dataset/
 Data/EUMETSAT/satellite_images.csv
 Data.zip
 Model/Run1/best_model.pth
+
+# Local forecast explorer notebook
+forecast_explorer.ipynb
