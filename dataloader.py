@@ -3,14 +3,9 @@ Dataset and DataLoaders for multimodal weather forecasting.
 
 Reads the tensors written by preprocess.py (run that first).
 """
-
 import random
-
-import numpy as np
 import pandas as pd
-import torch
 from torch.utils.data import DataLoader, Dataset, Subset
-
 from PARAMETERS import *
 
 
@@ -71,7 +66,7 @@ class WeatherDataset(Dataset):
             if input_complete[t - history_hours + 1 : t + 1].all()
             and target_complete[t + 1 : t + predict_hours + 1].all()
         ]
-
+    # Add a property decorator, such that images are only loaded as an attribute when called.
     @property
     def images(self):
         if self._images is None:
@@ -144,7 +139,7 @@ def split_timestamps(timestamps):
         season_weeks[get_season(week)].append(week)
 
     # Split each season's weeks between validation and test
-    rng = random.Random(42)
+    rng = random.Random(0)
     val_weeks, test_weeks = set(), set()
 
     for season, weeks in season_weeks.items():
@@ -180,6 +175,10 @@ def split_timestamps(timestamps):
 
 
 def create_dataloaders():
+    """
+    Function that returns dataloader instances for the test, validation and training datasets.
+    """
+    # Create the dataset
     dataset = WeatherDataset(HISTORY_HOURS, PREDICT_HOURS)
 
     # Prediction timestamp of every sample, in dataset order
@@ -188,6 +187,7 @@ def create_dataloaders():
 
     # Normalise with statistics from the training period only, so no
     # information from the evaluation year leaks into preprocessing.
+    # This is then used for Z-score normalization of the weather features in the WeatherDataset getitem method.
     train_hours = torch.tensor(dataset.timestamps < eval_start)
     train_weather = dataset.weather[train_hours]
     train_weather = train_weather.reshape(-1, len(FEATURE_COLUMNS)).double().numpy()
