@@ -1,4 +1,5 @@
 import json
+import random
 import pandas as pd
 
 from PARAMETERS import *
@@ -8,7 +9,18 @@ from Model.model import FullModel
 from dataloader import create_dataloaders
 
 
+def set_seed(seed):
+    """Seed Python, NumPy and PyTorch so a run can be repeated.
+    (On GPU some operations are still not bit-for-bit deterministic.)"""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
 def main():
+    set_seed(SEED)
+
     # Create folder for this run. Stop if it already exists.
     run_directory = Path("Model") / f"Run{RUN}"
     if run_directory.exists():
@@ -28,59 +40,22 @@ def main():
         optimizer, mode="min", factor=LR_SCHEDULER_FACTOR, patience=LR_SCHEDULER_PATIENCE
     )
 
-    train_losses = []
-    val_losses = []
-    best_val_loss = np.inf
-    consecutive = 0
-
-    print()
-    print("Starting Training...")
-
-    for epoch in range(EPOCHS):
-        print(f"Epoch {epoch + 1}\n-------------------------------")
-        train_loss = train(train_dataloader, model, optimizer)
-
-        print("Validating")
-        val_loss = validate(val_dataloader, model)
-        scheduler.step(val_loss)
-        print(f"Learning rate: {optimizer.param_groups[0]['lr']:.2e}")
-
-        train_losses.append(train_loss)
-        val_losses.append(val_loss)
-
-        if val_loss < best_val_loss:
-            best_val_loss = val_loss
-            consecutive = 0
-            torch.save(model.state_dict(), run_directory / "best_model.pth")
-        else:
-            consecutive += 1
-            if consecutive >= PATIENCE:
-                print("Early Stopping")
-                break
-
-    # Save training and validation losses.
-    losses_df = pd.DataFrame({
-        "epoch": range(1, len(train_losses) + 1),
-        "train_loss": train_losses,
-        "val_loss": val_losses,
-    })
-    losses_path = run_directory / "losses.csv"
-    losses_df.to_csv(losses_path, index=False)
-    print(f"Losses saved to {losses_path}")
-
-    # Save the settings used for this run in a straightforward nested dictionary.
+    # Save the settings used for this run before training starts, so they
+    # are kept even if the run is stopped early.
     hyperparameters = {
         "run": RUN,
+        "seed": SEED,
         "training": {
             "learning_rate": LEARNING_RATE,
             "epochs": EPOCHS,
             "batch_size": BATCH_SIZE,
             "shuffle": SHUFFLE,
-            "train_validation_split": list(TRAIN_VALIDATION_SPLIT),
-            "loss_function": "MSELoss",
+            "loss_function": type(LOSS_FUNCTION).__name__,
             "patience": PATIENCE,
             "device": str(DEVICE),
             "history_hours": HISTORY_HOURS,
+            "image_history_hours": IMAGE_HISTORY_HOURS,
+            "use_images": USE_IMAGES,
             "predict_hours": PREDICT_HOURS,
             "predict_temperature_change": PREDICT_TEMPERATURE_CHANGE,
             "dropout": DROPOUT,
@@ -112,6 +87,11 @@ def main():
                     "wind_speed": list(VALID_WIND_SPEED_RANGE),
                     "pressure": list(VALID_PRESSURE_RANGE),
                 },
+            },
+            "samples": {
+                "train": len(train_dataloader.dataset),
+                "validation": len(val_dataloader.dataset),
+                "test": len(test_dataloader.dataset),
             },
             "eumetsat": {
                 "metadata_file": str(EUMETSAT_DATA),
@@ -178,6 +158,58 @@ def main():
         json.dump(hyperparameters, json_file, indent=4, ensure_ascii=False)
 
     print(f"Hyperparameters saved to {run_directory / 'hyperparameters.json'}")
+
+    train_losses = []
+    val_losses = []
+    learning_rates = []
+    best_val_loss = np.inf
+    consecutive = 0
+
+    print()
+    print("Starting Training...")
+
+    losses_path = run_directory / "losses.csv"
+
+    try:
+        for epoch in range(EPOCHS):
+            print(f"Epoch {epoch + 1}\n-------------------------------")
+            train_loss = train(train_dataloader, model, optimizer)
+
+            print("Validating")
+            val_loss = validate(val_dataloader, model)
+            scheduler.step(val_loss)
+            learning_rate = optimizer.param_groups[0]["lr"]
+            print(f"Learning rate: {learning_rate:.2e}")
+
+            train_losses.append(train_loss)
+            val_losses.append(val_loss)
+            learning_rates.append(learning_rate)
+
+            # Save the losses after every epoch, so they survive an interrupted run
+            pd.DataFrame({
+                "epoch": range(1, len(train_losses) + 1),
+                "train_loss": train_losses,
+                "val_loss": val_losses,
+                "learning_rate": learning_rates,
+            }).to_csv(losses_path, index=False)
+
+            if val_loss < best_val_loss:
+                best_val_loss = val_loss
+                consecutive = 0
+                torch.save(model.state_dict(), run_directory / "best_model.pth")
+                print("New best validation loss, model saved")
+            else:
+                consecutive += 1
+                if consecutive >= PATIENCE:
+                    print("Early Stopping")
+                    break
+
+    except KeyboardInterrupt:
+        # Ctrl+C stops training but keeps everything saved so far
+        print("\nTraining stopped by user")
+
+    print(f"Losses saved to {losses_path}")
+    print(f"Best validation loss: {best_val_loss:.6f}")
     print("Done!")
 
 

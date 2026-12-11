@@ -1,0 +1,202 @@
+{
+    "run": 29,
+    "seed": 42,
+    "training": {
+        "learning_rate": 0.001,
+        "epochs": 100,
+        "batch_size": 16,
+        "shuffle": true,
+        "loss_function": "MSELoss",
+        "patience": 12,
+        "device": "cuda",
+        "history_hours": 24,
+        "image_history_hours": 6,
+        "use_images": true,
+        "predict_hours": 10,
+        "predict_temperature_change": true,
+        "dropout": 0.2,
+        "grad_clip_norm": 1.0,
+        "lr_scheduler": {
+            "name": "ReduceLROnPlateau",
+            "factor": 0.5,
+            "patience": 3
+        }
+    },
+    "optimizer": {
+        "name": "AdamW",
+        "settings": {
+            "lr": 0.001,
+            "betas": [
+                0.9,
+                0.999
+            ],
+            "eps": 1e-08,
+            "weight_decay": 0.0001,
+            "amsgrad": false,
+            "maximize": false,
+            "foreach": null,
+            "capturable": false,
+            "differentiable": false,
+            "fused": null,
+            "decoupled_weight_decay": true
+        }
+    },
+    "data": {
+        "dmi": {
+            "files": [
+                "C:\\Users\\morch\\Documents\\GitHub\\Deep-Learning-projekt\\Data\\DMI\\weather_hourly_2025.csv",
+                "C:\\Users\\morch\\Documents\\GitHub\\Deep-Learning-projekt\\Data\\DMI\\weather_hourly_2026.csv"
+            ],
+            "features": [
+                "temp_dry",
+                "humidity",
+                "wind_speed",
+                "pressure",
+                "wind_dir_sin",
+                "wind_dir_cos",
+                "hour_sin",
+                "hour_cos",
+                "day_of_year_sin",
+                "day_of_year_cos"
+            ],
+            "stations": [
+                "06019",
+                "06030",
+                "06031",
+                "06041",
+                "06056",
+                "06058",
+                "06060",
+                "06065",
+                "06068",
+                "06070",
+                "06072",
+                "06073",
+                "06080",
+                "06081",
+                "06082",
+                "06096",
+                "06102",
+                "06104",
+                "06109",
+                "06110",
+                "06116",
+                "06118",
+                "06119",
+                "06120",
+                "06123",
+                "06124",
+                "06126",
+                "06135",
+                "06138",
+                "06141",
+                "06147",
+                "06149",
+                "06151",
+                "06188"
+            ],
+            "station_count": 34,
+            "country": "DNK",
+            "require_all_parameters": true,
+            "excluded_regions": [
+                "Bornholm",
+                "Anholt"
+            ],
+            "excluded_station_count": 6,
+            "raw_parameters": [
+                "temp_dry",
+                "humidity",
+                "wind_speed",
+                "pressure",
+                "wind_dir"
+            ],
+            "valid_ranges": {
+                "temperature": [
+                    -40,
+                    40
+                ],
+                "humidity": [
+                    0,
+                    100
+                ],
+                "wind_speed": [
+                    0,
+                    55
+                ],
+                "pressure": [
+                    900,
+                    1100
+                ]
+            }
+        },
+        "samples": {
+            "train": 7065,
+            "validation": 2694,
+            "test": 2505
+        },
+        "eumetsat": {
+            "metadata_file": "C:\\Users\\morch\\Documents\\GitHub\\Deep-Learning-projekt\\Data\\EUMETSAT\\satellite_images.csv",
+            "image_directory": "C:\\Users\\morch\\Documents\\GitHub\\Deep-Learning-projekt\\Data\\EUMETSAT\\images",
+            "image_size": [
+                128,
+                128
+            ],
+            "resize": false
+        }
+    },
+    "model": {
+        "dmi_lstm": {
+            "input_size": 340,
+            "hidden_size": 64,
+            "num_layers": 2
+        },
+        "eumetsat_cnn": {
+            "input_channels": 3,
+            "embedding_size": 128,
+            "blocks": [
+                {
+                    "in_channels": 3,
+                    "out_channels": 32,
+                    "kernel_size": 3,
+                    "stride": 1,
+                    "padding": 1,
+                    "pool_kernel_size": 2,
+                    "pool_stride": 2
+                },
+                {
+                    "in_channels": 32,
+                    "out_channels": 64,
+                    "kernel_size": 3,
+                    "stride": 1,
+                    "padding": 1,
+                    "pool_kernel_size": 2,
+                    "pool_stride": 2
+                },
+                {
+                    "in_channels": 64,
+                    "out_channels": 128,
+                    "kernel_size": 3,
+                    "stride": 1,
+                    "padding": 1,
+                    "pool_kernel_size": 2,
+                    "pool_stride": 2
+                }
+            ],
+            "global_average_pool_size": 4,
+            "projection": {
+                "in_features": 2048,
+                "out_features": 128
+            }
+        },
+        "eumetsat_cnn_lstm": {
+            "input_size": 128,
+            "hidden_size": 64,
+            "num_layers": 2
+        },
+        "prediction_head": {
+            "input_size": 128,
+            "hidden_size": 128,
+            "output_size": 340
+        }
+    }
+}

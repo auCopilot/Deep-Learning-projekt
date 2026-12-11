@@ -39,7 +39,8 @@ class WeatherDataset(Dataset):
         tuple:
             - timestamp (str): Prediction timestamp.
             - images (torch.Tensor): Satellite images for the last
-              history_hours hours, shape [T, C, H, W], values in [0, 1].
+              image_history_hours hours, shape [T_img, C, H, W], values in
+              [0, 1]. An empty tensor when USE_IMAGES is False.
             - weather (torch.Tensor): Normalised weather observations for the
               last history_hours hours, shape [N, T, F].
             - labels (torch.Tensor): Temperature for the next predict_hours
@@ -53,7 +54,7 @@ class WeatherDataset(Dataset):
         C, H, W: Image channels, height, and width.
     """
 
-    def __init__(self, history_hours, predict_hours):
+    def __init__(self, history_hours, predict_hours, image_history_hours=IMAGE_HISTORY_HOURS):
         self.history_hours = history_hours
         self.predict_hours = predict_hours
 
@@ -77,18 +78,25 @@ class WeatherDataset(Dataset):
         self.feature_mean = torch.zeros(len(FEATURE_COLUMNS))
         self.feature_std = torch.ones(len(FEATURE_COLUMNS))
 
-        # Hours where every station has every feature and an image exists
-        input_complete = ~self.weather.isnan().any(dim=(1, 2)) & has_image
+        if not 1 <= image_history_hours <= history_hours:
+            raise ValueError("IMAGE_HISTORY_HOURS must be between 1 and HISTORY_HOURS")
+        self.image_history_hours = image_history_hours
+
+        # Hours where every station has every feature
+        weather_complete = ~self.weather.isnan().any(dim=(1, 2))
         # Hours where every station has a temperature (used as target)
         target_complete = ~self.weather[:, :, TEMPERATURE_INDEX].isnan().any(dim=1)
 
-        # Hour t is a valid sample if the history window [t - history_hours + 1, t]
-        # has complete inputs and the target window [t + 1, t + predict_hours]
-        # has complete temperatures.
+        # Hour t is a valid sample if the weather window [t - history_hours + 1, t]
+        # is complete, the image window [t - image_history_hours + 1, t] has an
+        # image for every hour, and the target window [t + 1, t + predict_hours]
+        # has complete temperatures. Images are required even when USE_IMAGES is
+        # False, so the weather-only model is evaluated on the same samples.
         self.valid_indices = [
             t
             for t in range(history_hours - 1, len(self.timestamps) - predict_hours)
-            if input_complete[t - history_hours + 1 : t + 1].all()
+            if weather_complete[t - history_hours + 1 : t + 1].all()
+            and has_image[t - image_history_hours + 1 : t + 1].all()
             and target_complete[t + 1 : t + predict_hours + 1].all()
         ]
 
@@ -110,8 +118,13 @@ class WeatherDataset(Dataset):
         weather = (self.weather[history] - self.feature_mean) / self.feature_std
         weather = weather.permute(1, 0, 2)
 
-        # uint8 [T, C, H, W] -> float in [0, 1]
-        images = self.images[history].float() / 255
+        if USE_IMAGES:
+            # Only the last image_history_hours images
+            # uint8 [T_img, C, H, W] -> float in [0, 1]
+            images = self.images[t - self.image_history_hours + 1 : t + 1].float() / 255
+        else:
+            # Weather-only model: skip reading images (the model ignores them)
+            images = torch.zeros(0)
 
         # [P, N] -> [N, P]
         labels = self.weather[future, :, TEMPERATURE_INDEX].T
@@ -244,7 +257,9 @@ def create_dataloaders():
     if NUM_WORKERS > 0:
         loader_options["prefetch_factor"] = 1
 
-    train_dataloader = DataLoader(train_dataset, shuffle=True, **loader_options)
+    # A seeded generator makes the shuffle order (and the worker seeds) repeatable
+    generator = torch.Generator().manual_seed(SEED)
+    train_dataloader = DataLoader(train_dataset, shuffle=True, generator=generator, **loader_options)
     val_dataloader = DataLoader(val_dataset, shuffle=False, **loader_options)
     test_dataloader = DataLoader(test_dataset, shuffle=False, **loader_options)
 

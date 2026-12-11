@@ -10,12 +10,12 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # Training and validation
 # ---------------------------------------------------------------------------
-RUN = 28  # Run27 (Colab): same setup as below. Run24: test run, 5 epochs
+RUN = 29  # Run27 (Colab) and Run28: 24 image hours, no seed. Run24: test run, 5 epochs
+SEED = 42  # Seeds Python, NumPy and PyTorch, so runs can be repeated (change it to test run-to-run noise)
 LEARNING_RATE = 0.001
 EPOCHS = 100
 BATCH_SIZE = 16
 SHUFFLE = True
-TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device(
     "cuda" if torch.cuda.is_available()
@@ -36,8 +36,18 @@ LR_SCHEDULER_PATIENCE = 3    # ... after this many epochs without validation imp
 # temperature itself. The loss is still in degrees C squared and comparable
 # between runs, because the prediction error is the same either way.
 PREDICT_TEMPERATURE_CHANGE = True
-HISTORY_HOURS = 24 #number of hours to use as input for prediction
+HISTORY_HOURS = 24 #number of hours of DMI weather to use as input for prediction
 PREDICT_HOURS = 10 #number of hours to predict ahead
+
+# Number of most recent hours of satellite images given to the model (at most
+# HISTORY_HOURS). Fewer images make training faster, and since a sample needs an
+# image for each of these hours, fewer hours also gives more valid samples.
+IMAGE_HISTORY_HOURS = 6
+
+# False trains a weather-only model (no satellite branch), for the ablation study.
+# The samples are the same either way (they still need images), so the two
+# models are compared on exactly the same train/validation/test hours.
+USE_IMAGES = True
 
 
 # ---------------------------------------------------------------------------
@@ -48,25 +58,10 @@ DATA_DIR = PROJECT_ROOT / "Data"
 DMI_DATA_DIR = DATA_DIR / "DMI"
 EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
 
-DMI_YEARS = [2025, 2026]
-DMI_DATA = [
-    DMI_DATA_DIR / f"weather_hourly_{year}.csv"
-    for year in DMI_YEARS
-]
-
-# ---------------------------------------------------------------------------
-# Dataset paths
-# ---------------------------------------------------------------------------
-
-PROJECT_ROOT = Path(__file__).resolve().parent
-DATA_DIR = PROJECT_ROOT / "Data"
-
-# DMI data
-DMI_DATA_DIR = DATA_DIR / "DMI"
+# DMI data: every weather_hourly_YEAR.csv in Data/DMI
 DMI_DATA = sorted(DMI_DATA_DIR.glob("weather_hourly_*.csv"))
 
 # EUMETSAT data
-EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
 EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
 EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR / "images"
 
@@ -221,7 +216,9 @@ CONV_PROJECTION = {
     "out_features": CONV_EMBEDDING_SIZE
 }
 
-CONV_IMAGE_SIZE = (256, 256)
+# Size preprocess.py resizes the images to, only used when RE_SIZE is True.
+# With RE_SIZE = False the images keep their downloaded size (128 x 128).
+CONV_IMAGE_SIZE = (128, 128)
 RE_SIZE = False
 
 # Layer 1
@@ -285,7 +282,8 @@ EUMETSAT_LSTM_PARAMS = {
 # ---------------------------------------------------------------------------
 # Fully connected prediction head
 # ---------------------------------------------------------------------------
-FC_INPUT_SIZE = DMI_LSTM_HIDDEN_SIZE + EUMETSAT_CNN_LSTM_HIDDEN_SIZE
+# The satellite embedding is only part of the input when USE_IMAGES is True
+FC_INPUT_SIZE = DMI_LSTM_HIDDEN_SIZE + (EUMETSAT_CNN_LSTM_HIDDEN_SIZE if USE_IMAGES else 0)
 FC_HIDDEN_SIZE_1 = 128
 FC_OUT_FEATURES = N_LOCATIONS * PREDICT_HOURS
 FC_LAYER_1 = {
