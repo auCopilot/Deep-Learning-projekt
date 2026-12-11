@@ -5,11 +5,7 @@ from PARAMETERS import *
 class DMI_LSTM(nn.Module):
     """
     Long Short-Term Memory (LSTM) model for the DMI data branch.
-    It takes a sequence of the weather features
-    - temperature
-    - wind speed
-    - wind direction
-    - humidity 
+    It takes a sequence of the weather features specified in PARAMETERS.py
     as input for all locations and outputs a fixed-size embedding.
 
     Input: (batch_size, sequence_length, DMI_LSTM_INPUT_SIZE)
@@ -17,6 +13,7 @@ class DMI_LSTM(nn.Module):
     """
     def __init__(self):
         super().__init__()
+        # **DMI_LSTM_PARAMS unpacks the parameters defined in PARAMETERS.py for the LSTM layer
         self.lstm =nn.LSTM(**DMI_LSTM_PARAMS, batch_first=True)  #batch_first=True ensures input shape is (batch, seq, feature)
            
 
