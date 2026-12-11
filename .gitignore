@@ -6,3 +6,6 @@ metadata.json
 Satellite_Dataset/
 *.pyc
 Data/EUMETSAT/satellite_images.csv
+Data.zip
+Data/EUMETSAT/satellite_images.csv
+Model/Run1/best_model.pth
