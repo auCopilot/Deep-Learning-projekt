@@ -17,6 +17,20 @@ from PARAMETERS import *
 TEMPERATURE_INDEX = FEATURE_COLUMNS.index("temp_dry")
 
 
+def time_features(timestamps, n_stations):
+    """
+    Hour of day and day of year as sine and cosine, so 23:00 is close to 00:00
+    and 31 December is close to 1 January. The same values for every station.
+
+    Returns a tensor of shape [T, N, 4] in the order of TIME_FEATURE_COLUMNS.
+    """
+    hour = 2 * np.pi * timestamps.hour.to_numpy() / 24
+    day = 2 * np.pi * (timestamps.dayofyear.to_numpy() - 1) / 365.25
+    features = np.stack([np.sin(hour), np.cos(hour), np.sin(day), np.cos(day)], axis=1)
+    features = torch.tensor(features, dtype=torch.float32)  # [T, 4]
+    return features.unsqueeze(1).expand(-1, n_stations, -1)
+
+
 class WeatherDataset(Dataset):
     """
     One sample per valid prediction hour t.
@@ -47,6 +61,12 @@ class WeatherDataset(Dataset):
         metadata = torch.load(PROCESSED_DATA_DIR / "metadata.pt")
         self.timestamps = pd.to_datetime(metadata["timestamps"], utc=True)
         has_image = metadata["has_image"]
+
+        # Add time features after the raw weather features: [T, N, F_raw] -> [T, N, F]
+        if USE_TIME_FEATURES:
+            self.weather = torch.cat(
+                [self.weather, time_features(self.timestamps, self.weather.shape[1])], dim=2
+            )
 
         # The image file is large, so it is opened lazily with memory mapping
         # (see self.images). This way each DataLoader worker opens the file

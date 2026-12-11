@@ -59,7 +59,8 @@ class EUMETSAT_CNN(nn.Module):
         # Extract image features
         x = self.features(x)
 
-        # Global average pooling
+        # Average pool to an s x s grid (s = CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE),
+        # so the embedding keeps a coarse map of where in the image features are
         x = self.pool(x)
 
         # Flatten all dimensions except batch

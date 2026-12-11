@@ -36,7 +36,7 @@ def load_weather():
     weather = weather[weather["station_id"].isin(DMI_STATIONS)].copy()
     weather["timestamp"] = pd.to_datetime(weather["timestamp"], utc=True)
 
-    weather[FEATURE_COLUMNS] = weather[FEATURE_COLUMNS].apply(pd.to_numeric, errors="coerce")
+    weather[RAW_FEATURE_COLUMNS] = weather[RAW_FEATURE_COLUMNS].apply(pd.to_numeric, errors="coerce")
 
     # Humidity slightly above 100 is sensor saturation; clip to the physical maximum
     weather["humidity"] = weather["humidity"].clip(upper=100)
@@ -49,7 +49,7 @@ def load_weather():
         & weather["wind_dir_sin"].between(-1, 1)
         & weather["wind_dir_cos"].between(-1, 1)
     )
-    weather.loc[~valid, FEATURE_COLUMNS] = np.nan
+    weather.loc[~valid, RAW_FEATURE_COLUMNS] = np.nan
 
     return weather
 
@@ -118,10 +118,10 @@ def main():
     full_index = pd.MultiIndex.from_product([timestamps, stations])
     weather_array = (
         weather_df
-        .set_index(["timestamp", "station_id"])[FEATURE_COLUMNS]
+        .set_index(["timestamp", "station_id"])[RAW_FEATURE_COLUMNS]
         .reindex(full_index)
         .to_numpy()
-        .reshape(len(timestamps), len(stations), len(FEATURE_COLUMNS))
+        .reshape(len(timestamps), len(stations), len(RAW_FEATURE_COLUMNS))
     )
     weather_array = fill_short_gaps(weather_array, MAX_INTERPOLATION_GAP_HOURS)
 
@@ -158,7 +158,7 @@ def main():
         "timestamps": [t.isoformat() for t in timestamps],
         "has_image": has_image,
         "stations": stations,
-        "feature_columns": FEATURE_COLUMNS,
+        "feature_columns": RAW_FEATURE_COLUMNS,
     }
     torch.save(metadata, PROCESSED_DATA_DIR / "metadata.pt")
 

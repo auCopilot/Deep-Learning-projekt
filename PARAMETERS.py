@@ -10,9 +10,9 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # Training and validation
 # ---------------------------------------------------------------------------
-RUN = 23
+RUN = 24  # Run24: 4x4 spatial pooling in the CNN + time-of-day/year features
 LEARNING_RATE = 0.001
-EPOCHS = 100
+EPOCHS = 5
 BATCH_SIZE = 8
 SHUFFLE = True
 TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
@@ -72,8 +72,15 @@ VALID_WIND_SPEED_RANGE = (0, 55) # m/s
 VALID_PRESSURE_RANGE = (900, 1100) # hPa
 # Gaps in a station's data of at most this many hours are filled by linear interpolation
 MAX_INTERPOLATION_GAP_HOURS = 3
-# Model input features, with wind direction represented as sine and cosine.
-FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
+# Features stored in weather.pt by preprocess.py (read from the DMI CSV files),
+# with wind direction represented as sine and cosine.
+RAW_FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
+# Hour of day and day of year as sine and cosine (UTC), computed by the dataloader
+# from the timestamps and given to every station. Set to False to turn off.
+USE_TIME_FEATURES = True
+TIME_FEATURE_COLUMNS = ["hour_sin", "hour_cos", "day_of_year_sin", "day_of_year_cos"]
+# Model input features
+FEATURE_COLUMNS = RAW_FEATURE_COLUMNS + (TIME_FEATURE_COLUMNS if USE_TIME_FEATURES else [])
 # Excluded because of many long gaps in their data: 06032, 06049, 06108
 DMI_STATIONS = [
     "06019", "06030", "06031", "06041", "06056", "06058",
@@ -157,7 +164,10 @@ DMI_LSTM_PARAMS = {
 # EUMETSAT CNN
 # ---------------------------------------------------------------------------
 
-CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE = 1
+# The CNN feature map is average pooled to an s x s grid before the projection.
+# s = 1 is global average pooling (keeps no information about where in the image
+# features are); s = 4 keeps a coarse 4x4 map of the image.
+CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE = 4
 CONV_EMBEDDING_SIZE = 128
 
 # Block 1: 3 -> 32 channels
@@ -187,14 +197,14 @@ CONV3_PADDING = 1
 CONV3_MAXPOOL_KERNEL_SIZE = 2
 CONV3_MAXPOOL_STRIDE = 2
 
-# Global average pooling
+# Adaptive average pooling to an s x s grid
 CONV_GLOBAL_POOL = {
     "output_size": CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE
 }
 
-# Projection from CNN features to embedding
+# Projection from the flattened pooled grid (channels * s * s) to the embedding
 CONV_PROJECTION = {
-    "in_features": CONV3_OUTPUT_CHANNELS,
+    "in_features": CONV3_OUTPUT_CHANNELS * CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE ** 2,
     "out_features": CONV_EMBEDDING_SIZE
 }
 
