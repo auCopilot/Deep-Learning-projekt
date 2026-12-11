@@ -3,7 +3,7 @@ import pandas as pd
 
 from PARAMETERS import *
 from TestAndTraining.train import train
-from validate import validate
+from TestAndTraining.validate import validate
 from Model.model import FullModel
 from TestAndTraining.dataloader import create_dataloaders
 
