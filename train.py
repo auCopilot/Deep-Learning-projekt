@@ -1,5 +1,5 @@
 import torch
-from PARAMETERS import LOSS_FUNCTION, DEVICE
+from PARAMETERS import LOSS_FUNCTION, DEVICE, GRAD_CLIP_NORM
 
 
 def train(dataloader, model, optimizer):
@@ -34,6 +34,8 @@ def train(dataloader, model, optimizer):
 
         # Backpropagation
         loss.backward()
+        # Clip large gradients, keeps LSTM training stable
+        torch.nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP_NORM)
         optimizer.step()
 
         # Accumulate loss

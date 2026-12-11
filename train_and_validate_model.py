@@ -22,7 +22,11 @@ def main():
     # Create model, loss function, and optimizer.
     model = FullModel().to(DEVICE)
     loss_fn = LOSS_FUNCTION
-    optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
+    # Lower the learning rate when the validation loss stops improving
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer, mode="min", factor=LR_SCHEDULER_FACTOR, patience=LR_SCHEDULER_PATIENCE
+    )
 
     train_losses = []
     val_losses = []
@@ -38,6 +42,8 @@ def main():
 
         print("Validating")
         val_loss = validate(val_dataloader, model)
+        scheduler.step(val_loss)
+        print(f"Learning rate: {optimizer.param_groups[0]['lr']:.2e}")
 
         train_losses.append(train_loss)
         val_losses.append(val_loss)
@@ -76,9 +82,17 @@ def main():
             "device": str(DEVICE),
             "history_hours": HISTORY_HOURS,
             "predict_hours": PREDICT_HOURS,
+            "predict_temperature_change": PREDICT_TEMPERATURE_CHANGE,
+            "dropout": DROPOUT,
+            "grad_clip_norm": GRAD_CLIP_NORM,
+            "lr_scheduler": {
+                "name": "ReduceLROnPlateau",
+                "factor": LR_SCHEDULER_FACTOR,
+                "patience": LR_SCHEDULER_PATIENCE,
+            },
         },
         "optimizer": {
-            "name": "Adam",
+            "name": "AdamW",
             "settings": optimizer.defaults,
         },
         "data": {

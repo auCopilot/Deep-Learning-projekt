@@ -10,9 +10,9 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # Training and validation
 # ---------------------------------------------------------------------------
-RUN = 24  # Run24: 4x4 spatial pooling in the CNN + time-of-day/year features
+RUN = 28  # Run27 (Colab): same setup as below. Run24: test run, 5 epochs
 LEARNING_RATE = 0.001
-EPOCHS = 5
+EPOCHS = 100
 BATCH_SIZE = 8
 SHUFFLE = True
 TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
@@ -24,6 +24,18 @@ DEVICE = torch.device(
 )
 NUM_WORKERS = 2
 PATIENCE = 12  # Number of epochs to wait for improvement before early stopping
+
+# Regularisation and optimisation
+DROPOUT = 0.2                # Dropout between the LSTM layers and in the prediction head
+WEIGHT_DECAY = 1e-4          # AdamW weight decay, discourages large weights (overfitting)
+GRAD_CLIP_NORM = 1.0         # Clip gradients to this norm, keeps LSTM training stable
+LR_SCHEDULER_FACTOR = 0.5    # Multiply the learning rate by this ...
+LR_SCHEDULER_PATIENCE = 3    # ... after this many epochs without validation improvement
+
+# Predict the change in temperature from the current hour instead of the
+# temperature itself. The loss is still in degrees C squared and comparable
+# between runs, because the prediction error is the same either way.
+PREDICT_TEMPERATURE_CHANGE = True
 HISTORY_HOURS = 24 #number of hours to use as input for prediction
 PREDICT_HOURS = 10 #number of hours to predict ahead
 
@@ -157,6 +169,7 @@ DMI_LSTM_PARAMS = {
     "input_size": DMI_LSTM_INPUT_SIZE,
     "hidden_size": DMI_LSTM_HIDDEN_SIZE,
     "num_layers": DMI_LSTM_NUM_LAYERS,
+    "dropout": DROPOUT,
 }
 
 
@@ -265,6 +278,7 @@ EUMETSAT_LSTM_PARAMS = {
     "input_size": EUMETSAT_CNN_LSTM_INPUT_SIZE,
     "hidden_size": EUMETSAT_CNN_LSTM_HIDDEN_SIZE,
     "num_layers": EUMETSAT_CNN_LSTM_NUM_LAYERS,
+    "dropout": DROPOUT,
 }
 
 

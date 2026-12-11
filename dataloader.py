@@ -115,6 +115,9 @@ class WeatherDataset(Dataset):
 
         # [P, N] -> [N, P]
         labels = self.weather[future, :, TEMPERATURE_INDEX].T
+        if PREDICT_TEMPERATURE_CHANGE:
+            # Change from the temperature at the forecast hour t
+            labels = labels - self.weather[t, :, TEMPERATURE_INDEX].unsqueeze(1)
 
         return self.timestamps[t].isoformat(), images, weather, labels
 

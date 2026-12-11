@@ -16,6 +16,7 @@ class FullyConnectedModel(nn.Module):
         self.fc = nn.Sequential(
             nn.Linear(**FC_LAYER_1),
             nn.ReLU(),
+            nn.Dropout(DROPOUT),
             nn.Linear(**FC_OUTPUT_LAYER)
         )
 
