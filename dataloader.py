@@ -58,10 +58,19 @@ class WeatherDataset(Dataset):
         self.history_hours = history_hours
         self.predict_hours = predict_hours
 
-        self.weather = torch.load(PROCESSED_DATA_DIR / "weather.pt")  # [hours, N, F]
+        self.weather = torch.load(PROCESSED_DATA_DIR / "weather.pt")  # [hours, N, all stored features]
         metadata = torch.load(PROCESSED_DATA_DIR / "metadata.pt")
         self.timestamps = pd.to_datetime(metadata["timestamps"], utc=True)
         has_image = metadata["has_image"]
+
+        # weather.pt holds every feature in WEATHER_PT_COLUMNS; keep the ones the model uses
+        stored_columns = list(metadata["feature_columns"])
+        missing = [c for c in RAW_FEATURE_COLUMNS if c not in stored_columns]
+        if missing:
+            raise ValueError(f"weather.pt has no feature(s) {missing}, run preprocess.py again")
+        # Hours where every station has every stored feature
+        stored_complete = ~self.weather.isnan().any(dim=(1, 2))
+        self.weather = self.weather[:, :, [stored_columns.index(c) for c in RAW_FEATURE_COLUMNS]]
 
         # Add time features after the raw weather features: [T, N, F_raw] -> [T, N, F]
         if USE_TIME_FEATURES:
@@ -82,8 +91,11 @@ class WeatherDataset(Dataset):
             raise ValueError("IMAGE_HISTORY_HOURS must be between 1 and HISTORY_HOURS")
         self.image_history_hours = image_history_hours
 
-        # Hours where every station has every feature
-        weather_complete = ~self.weather.isnan().any(dim=(1, 2))
+        # Hours where every station has every feature (see REQUIRE_ALL_STORED_FEATURES)
+        if REQUIRE_ALL_STORED_FEATURES:
+            weather_complete = stored_complete
+        else:
+            weather_complete = ~self.weather.isnan().any(dim=(1, 2))
         # Hours where every station has a temperature (used as target)
         target_complete = ~self.weather[:, :, TEMPERATURE_INDEX].isnan().any(dim=1)
 

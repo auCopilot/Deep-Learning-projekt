@@ -10,6 +10,7 @@ Requires pandas >= 2.0 (format="ISO8601").
 Optional speedup:  pip install orjson
 """
 
+import argparse
 import json
 import os
 import sys
@@ -43,7 +44,8 @@ except ImportError:
 
 # ============================== Settings ==============================
 
-year = 2026
+# Default year; choose another with: python -m DataPipeline.dmi_data --year 2025
+year = 2025
 
 BASE_DIR = PROJECT_ROOT / "Data" / "DMI"
 
@@ -75,6 +77,9 @@ FILE_PATTERN = "*.txt"
 # Lookup structures used by the worker processes.
 PARAM_SET = frozenset(PARAMETERS)
 PARAM_DTYPE = pd.CategoricalDtype(PARAMETERS)
+
+# Parameters that summarise the past hour, reported once an hour at HH:00
+PAST_HOUR_PARAMETERS = [p for p in PARAMETERS if p.endswith("_past1h")]
 
 
 # ============================== Helper functions ==============================
@@ -414,6 +419,11 @@ def create_hourly_data(wide, station_coordinates, station_ids):
 
     # Identify the start of each hourly interval.
     hour = wide["observed"].dt.floor(TIME_INTERVAL)
+    # Past-hour parameters (e.g. precip_past1h) reported at HH:00 cover HH-1:00 to
+    # HH:00, so they belong to the previous interval. Moving them back one second
+    # puts them there, and they get the timestamp HH:00, when they were measured.
+    past_hour = (wide["observed"] - pd.Timedelta(seconds=1)).dt.floor(TIME_INTERVAL)
+    instant_parameters = [p for p in PARAMETERS if p not in PAST_HOUR_PARAMETERS]
 
     values = wide[PARAMETERS].copy()
 
@@ -429,8 +439,16 @@ def create_hourly_data(wide, station_coordinates, station_ids):
     )
 
     # Calculate the mean and count for each parameter independently.
-    hourly_means = grouped[PARAMETERS].mean()
-    hourly_counts = grouped[PARAMETERS].count()
+    hourly_means = grouped[instant_parameters].mean()
+    hourly_counts = grouped[instant_parameters].count()
+
+    if PAST_HOUR_PARAMETERS:
+        grouped_past = values[PAST_HOUR_PARAMETERS].groupby(
+            [wide["station_id"], past_hour],
+            observed=True,
+        )
+        hourly_means = hourly_means.join(grouped_past.mean(), how="outer")[PARAMETERS]
+        hourly_counts = hourly_counts.join(grouped_past.count(), how="outer")[PARAMETERS]
 
     # Replace the arithmetic wind_dir mean with the circular mean, in [0, 360).
     hourly_means["wind_dir"] = np.rad2deg(
@@ -508,6 +526,14 @@ def create_hourly_data(wide, station_coordinates, station_ids):
 # ============================== Main ==============================
 
 def main():
+    global year, DATA_DIR, RAW_OUTPUT_FILE, HOURLY_OUTPUT_FILE
+
+    parser = argparse.ArgumentParser(description="Extract DMI observations for one year")
+    parser.add_argument("--year", type=int, default=year, help=f"year to extract (default {year})")
+    year = parser.parse_args().year
+    DATA_DIR = BASE_DIR / str(year)
+    RAW_OUTPUT_FILE = BASE_DIR / f"weather_raw_{year}.csv"
+    HOURLY_OUTPUT_FILE = BASE_DIR / f"weather_hourly_{year}.csv"
 
     print("=" * 60)
     print("DMI DATA EXTRACTION")

@@ -10,7 +10,7 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # Training and validation
 # ---------------------------------------------------------------------------
-RUN = 29  # Run27 (Colab) and Run28: 24 image hours, no seed. Run24: test run, 5 epochs
+RUN = 30  # Run30: first run with the extra DMI features (EXTRA_FEATURE_COLUMNS). Run29: base features only. # Run27 (Colab) and Run28: 24 image hours, no seed. Run24: test run, 5 epochs
 SEED = 42  # Seeds Python, NumPy and PyTorch, so runs can be repeated (change it to test run-to-run noise)
 LEARNING_RATE = 0.001
 EPOCHS = 100
@@ -72,16 +72,73 @@ PROCESSED_DATA_DIR = DATA_DIR / "processed"
 # DMI data
 # ---------------------------------------------------------------------------
 # Raw measurement fields extracted from DMI files.
-DMI_PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
+DMI_PARAMETERS = [
+    "temp_dry", "humidity", "wind_speed", "pressure", "wind_dir",
+    "pressure_at_sea",           # pressure reduced to sea level, comparable between stations
+    "wind_gust_always_past1h",   # strongest gust in the past hour
+    "radia_glob",                # global (solar) radiation, only some stations
+    "precip_past1h",             # precipitation in the past hour, only some stations
+]
 VALID_TEMPERATURE_RANGE = (-40, 40) # Celcius
 VALID_HUMIDITY_RANGE = (0, 100) # Percent
 VALID_WIND_SPEED_RANGE = (0, 55) # m/s
 VALID_PRESSURE_RANGE = (900, 1100) # hPa
+VALID_WIND_GUST_RANGE = (0, 70) # m/s
+VALID_RADIATION_RANGE = (-20, 1400) # W/m², small negative night values are set to 0
+VALID_PRECIPITATION_RANGE = (0, 100) # kg/m² (= mm) per hour
+# Valid range of every DMI parameter except wind_dir; values outside become NaN
+VALID_RANGES = {
+    "temp_dry": VALID_TEMPERATURE_RANGE,
+    "humidity": VALID_HUMIDITY_RANGE,
+    "wind_speed": VALID_WIND_SPEED_RANGE,
+    "pressure": VALID_PRESSURE_RANGE,
+    "pressure_at_sea": VALID_PRESSURE_RANGE,
+    "wind_gust_always_past1h": VALID_WIND_GUST_RANGE,
+    "radia_glob": VALID_RADIATION_RANGE,
+    "precip_past1h": VALID_PRECIPITATION_RANGE,
+}
 # Gaps in a station's data of at most this many hours are filled by linear interpolation
 MAX_INTERPOLATION_GAP_HOURS = 3
-# Features stored in weather.pt by preprocess.py (read from the DMI CSV files),
-# with wind direction represented as sine and cosine.
-RAW_FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
+
+# Features in weather.pt, built by preprocess.py from the DMI CSV files.
+# Base features (the inputs up to Run29), wind direction as sine and cosine.
+# temp_dry must stay first: forecast_output.py reads it from weather.pt at index 0.
+BASE_FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
+# Extra features that every station measures
+STATION_EXTRA_COLUMNS = ["pressure_at_sea", "wind_gust_always_past1h"]
+# Change in sea-level pressure over the last PRESSURE_TENDENCY_HOURS hours, per
+# station. Falling pressure often means a front is on its way.
+PRESSURE_TENDENCY_HOURS = 3
+PRESSURE_TENDENCY_COLUMN = f"pressure_tendency_{PRESSURE_TENDENCY_HOURS}h"
+# Parameters only some stations measure (radiation about 19, precipitation about
+# 25 of the 34). Every hour they are averaged over the stations that report them,
+# and that average is given to every station, so no station has to be dropped.
+NATIONAL_MEAN_PARAMETERS = ["radia_glob", "precip_past1h"]
+NATIONAL_MEAN_COLUMNS = [f"{p}_mean" for p in NATIONAL_MEAN_PARAMETERS]
+NATIONAL_MEAN_MIN_STATIONS = 5  # an hour with fewer reporting stations gets NaN
+# Every feature preprocess.py stores in weather.pt
+WEATHER_PT_COLUMNS = (
+    BASE_FEATURE_COLUMNS + STATION_EXTRA_COLUMNS + [PRESSURE_TENDENCY_COLUMN] + NATIONAL_MEAN_COLUMNS
+)
+
+# Extra features given to the model on top of the base features. Remove names to
+# leave them out (ablation study); [] gives the Run29 inputs. preprocess.py does
+# not need to be run again after changing this list.
+EXTRA_FEATURE_COLUMNS = [
+    "pressure_at_sea",
+    PRESSURE_TENDENCY_COLUMN,
+    "wind_gust_always_past1h",
+    "radia_glob_mean",
+    "precip_past1h_mean",
+]
+# True: a sample needs every feature in weather.pt, also those the model does not
+# use, so runs with different EXTRA_FEATURE_COLUMNS use exactly the same hours.
+REQUIRE_ALL_STORED_FEATURES = True
+# Weather features given to the model (the time features are added after these)
+RAW_FEATURE_COLUMNS = BASE_FEATURE_COLUMNS + EXTRA_FEATURE_COLUMNS
+_unknown = [c for c in EXTRA_FEATURE_COLUMNS if c not in WEATHER_PT_COLUMNS]
+if _unknown:
+    raise ValueError(f"EXTRA_FEATURE_COLUMNS has features preprocess.py does not make: {_unknown}")
 # Hour of day and day of year as sine and cosine (UTC), computed by the dataloader
 # from the timestamps and given to every station. Set to False to turn off.
 USE_TIME_FEATURES = True

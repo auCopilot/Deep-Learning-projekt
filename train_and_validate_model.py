@@ -81,12 +81,10 @@ def main():
                 "excluded_regions": DMI_EXCLUDED_REGIONS,
                 "excluded_station_count": DMI_EXCLUDED_STATION_COUNT,
                 "raw_parameters": DMI_PARAMETERS,
-                "valid_ranges": {
-                    "temperature": list(VALID_TEMPERATURE_RANGE),
-                    "humidity": list(VALID_HUMIDITY_RANGE),
-                    "wind_speed": list(VALID_WIND_SPEED_RANGE),
-                    "pressure": list(VALID_PRESSURE_RANGE),
-                },
+                "valid_ranges": {name: list(r) for name, r in VALID_RANGES.items()},
+                "extra_features": EXTRA_FEATURE_COLUMNS,
+                "national_mean_min_stations": NATIONAL_MEAN_MIN_STATIONS,
+                "require_all_stored_features": REQUIRE_ALL_STORED_FEATURES,
             },
             "samples": {
                 "train": len(train_dataloader.dataset),
