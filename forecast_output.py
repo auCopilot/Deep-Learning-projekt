@@ -20,7 +20,7 @@ run the model again (e.g. after training a new model with the same RUN number).
 Usage (from the repository root, after preprocess.py):
     python forecast_output.py
     python forecast_output.py --recompute
-    python forecast_output.py --run 27
+    python forecast_output.py --run 29
 
 forecast_explorer.ipynb uses the functions here to choose stations interactively.
 """
@@ -149,19 +149,44 @@ def load_weights(model, path):
     print("Note: prediction head layers renumbered to match the local code (dropout layers differ)")
 
 
-def decide_predicts_change(val):
+def saved_settings(run):
+    """The run's hyperparameters.json (written by training since Run 29), or None."""
+    path = model_path(run).parent / "hyperparameters.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def decide_predicts_change(val, run):
     mse_change = np.mean((val["output"] + val["now"][:, :, None] - val["observed"]) ** 2)
     mse_absolute = np.mean((val["output"] - val["observed"]) ** 2)
     print(f"Validation MSE if the output is the change: {mse_change:.2f}, "
           f"if it is the temperature: {mse_absolute:.2f}")
     if MODEL_PREDICTS_CHANGE is not None:
         return MODEL_PREDICTS_CHANGE
+    # Newer runs record it in hyperparameters.json; older ones are guessed
+    settings = saved_settings(run)
+    if settings is not None and "predict_temperature_change" in settings.get("training", {}):
+        return settings["training"]["predict_temperature_change"]
     return mse_change < mse_absolute
 
 
 def compute_predictions(run):
     from dataloader import create_dataloaders
     from Model.model import FullModel
+    # test.py is loaded by its path: "import test" can find Python's own test
+    # package instead (it does in Jupyter)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("project_test", PROJECT_ROOT / "test.py")
+    project_test = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(project_test)
+    check_settings = project_test.check_settings
+
+    if not model_path(run).exists():
+        raise FileNotFoundError(f"{model_path(run)} not found")
+    # Stops with a clear message if PARAMETERS.py differs from what the run was
+    # trained with (only for runs that saved hyperparameters.json, Run 29 on)
+    check_settings(model_path(run).parent)
 
     _, val_dataloader, test_dataloader = create_dataloaders()
 
@@ -173,7 +198,7 @@ def compute_predictions(run):
     print("Predicting test set")
     test = predict_split(test_dataloader, model)
 
-    predicts_change = decide_predicts_change(val)
+    predicts_change = decide_predicts_change(val, run)
     print(f"Treating the model output as the {'temperature change' if predicts_change else 'temperature'}")
     for split in (val, test):
         split["forecast"] = split["output"] + (split["now"][:, :, None] if predicts_change else 0)

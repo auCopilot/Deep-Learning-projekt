@@ -23,7 +23,7 @@ DEVICE = torch.device(
     else "cpu"
 )
 NUM_WORKERS = 2
-PATIENCE = 12  # Number of epochs to wait for improvement before early stopping
+PATIENCE = 6  # Number of epochs to wait for improvement before early stopping
 
 # Regularisation and optimisation
 DROPOUT = 0.2                # Dropout between the LSTM layers and in the prediction head
