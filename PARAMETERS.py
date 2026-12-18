@@ -10,11 +10,11 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # Training and validation
 # ---------------------------------------------------------------------------
-RUN = 30  # Run30: first run with the extra DMI features (EXTRA_FEATURE_COLUMNS). Run29: base features only. # Run27 (Colab) and Run28: 24 image hours, no seed. Run24: test run, 5 epochs
+RUN = 37  # Run30: first run with the extra DMI features (EXTRA_FEATURE_COLUMNS). Run29: base features only. # Run27 (Colab) and Run28: 24 image hours, no seed. Run24: test run, 5 epochs
 SEED = 42  # Seeds Python, NumPy and PyTorch, so runs can be repeated (change it to test run-to-run noise)
 LEARNING_RATE = 0.001
 EPOCHS = 100
-BATCH_SIZE = 16
+BATCH_SIZE = 4
 SHUFFLE = True
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device(
@@ -26,8 +26,8 @@ NUM_WORKERS = 2
 PATIENCE = 6  # Number of epochs to wait for improvement before early stopping
 
 # Regularisation and optimisation
-DROPOUT = 0.2                # Dropout between the LSTM layers and in the prediction head
-WEIGHT_DECAY = 1e-4          # AdamW weight decay, discourages large weights (overfitting)
+DROPOUT = 0.3                # Dropout between the LSTM layers and in the prediction head
+WEIGHT_DECAY = 1e-3          # AdamW weight decay, discourages large weights (overfitting)
 GRAD_CLIP_NORM = 1.0         # Clip gradients to this norm, keeps LSTM training stable
 LR_SCHEDULER_FACTOR = 0.5    # Multiply the learning rate by this ...
 LR_SCHEDULER_PATIENCE = 3    # ... after this many epochs without validation improvement
@@ -36,13 +36,13 @@ LR_SCHEDULER_PATIENCE = 3    # ... after this many epochs without validation imp
 # temperature itself. The loss is still in degrees C squared and comparable
 # between runs, because the prediction error is the same either way.
 PREDICT_TEMPERATURE_CHANGE = True
-HISTORY_HOURS = 24 #number of hours of DMI weather to use as input for prediction
+HISTORY_HOURS = 6 #number of hours of DMI weather to use as input for prediction
 PREDICT_HOURS = 10 #number of hours to predict ahead
 
 # Number of most recent hours of satellite images given to the model (at most
 # HISTORY_HOURS). Fewer images make training faster, and since a sample needs an
 # image for each of these hours, fewer hours also gives more valid samples.
-IMAGE_HISTORY_HOURS = 6
+IMAGE_HISTORY_HOURS = 24
 
 # False trains a weather-only model (no satellite branch), for the ablation study.
 # The samples are the same either way (they still need images), so the two
@@ -124,13 +124,7 @@ WEATHER_PT_COLUMNS = (
 # Extra features given to the model on top of the base features. Remove names to
 # leave them out (ablation study); [] gives the Run29 inputs. preprocess.py does
 # not need to be run again after changing this list.
-EXTRA_FEATURE_COLUMNS = [
-    "pressure_at_sea",
-    PRESSURE_TENDENCY_COLUMN,
-    "wind_gust_always_past1h",
-    "radia_glob_mean",
-    "precip_past1h_mean",
-]
+EXTRA_FEATURE_COLUMNS = []
 # True: a sample needs every feature in weather.pt, also those the model does not
 # use, so runs with different EXTRA_FEATURE_COLUMNS use exactly the same hours.
 REQUIRE_ALL_STORED_FEATURES = True

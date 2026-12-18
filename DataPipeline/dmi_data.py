@@ -45,7 +45,7 @@ except ImportError:
 # ============================== Settings ==============================
 
 # Default year; choose another with: python -m DataPipeline.dmi_data --year 2025
-year = 2025
+year = 2026
 
 BASE_DIR = PROJECT_ROOT / "Data" / "DMI"
 
