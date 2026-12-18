@@ -17,6 +17,36 @@ from PARAMETERS import *
 TEMPERATURE_INDEX = FEATURE_COLUMNS.index("temp_dry")
 
 
+def image_index_from_metadata(metadata):
+    """
+    Row in images.pt for every hour in metadata["timestamps"], -1 for hours
+    without an image. preprocess.py now stores only the hours that have an
+    image (metadata["image_index"]); older versions stored one image for every
+    hour (zeros when missing), which is still read correctly here.
+    """
+    if "image_index" in metadata:
+        return torch.as_tensor(metadata["image_index"], dtype=torch.long)
+    has_image = torch.as_tensor(metadata["has_image"], dtype=torch.bool)
+    return torch.where(has_image, torch.arange(len(has_image)), -1)
+
+
+def choose_eval_year(timestamps):
+    """
+    EVAL_YEAR if it is set, otherwise the newest complete year: a year with
+    samples in both January and December. If no year is complete, the newest year.
+    """
+    years = sorted({t.year for t in timestamps})
+    if EVAL_YEAR is not None:
+        if EVAL_YEAR not in years:
+            raise ValueError(f"EVAL_YEAR {EVAL_YEAR} has no samples with images, years with images: {years}")
+        return EVAL_YEAR
+    months = {}
+    for t in timestamps:
+        months.setdefault(t.year, set()).add(t.month)
+    complete = [year for year in years if {1, 12} <= months[year]]
+    return complete[-1] if complete else years[-1]
+
+
 def time_features(timestamps, n_stations):
     """
     Hour of day and day of year as sine and cosine, so 23:00 is close to 00:00
@@ -61,7 +91,8 @@ class WeatherDataset(Dataset):
         self.weather = torch.load(PROCESSED_DATA_DIR / "weather.pt")  # [hours, N, all stored features]
         metadata = torch.load(PROCESSED_DATA_DIR / "metadata.pt")
         self.timestamps = pd.to_datetime(metadata["timestamps"], utc=True)
-        has_image = metadata["has_image"]
+        self.image_index = image_index_from_metadata(metadata)
+        has_image = self.image_index >= 0
 
         # weather.pt holds every feature in WEATHER_PT_COLUMNS; keep the ones the model uses
         stored_columns = list(metadata["feature_columns"])
@@ -99,18 +130,43 @@ class WeatherDataset(Dataset):
         # Hours where every station has a temperature (used as target)
         target_complete = ~self.weather[:, :, TEMPERATURE_INDEX].isnan().any(dim=1)
 
-        # Hour t is a valid sample if the weather window [t - history_hours + 1, t]
-        # is complete, the image window [t - image_history_hours + 1, t] has an
-        # image for every hour, and the target window [t + 1, t + predict_hours]
-        # has complete temperatures. Images are required even when USE_IMAGES is
-        # False, so the weather-only model is evaluated on the same samples.
-        self.valid_indices = [
+        # Hour t has complete data if the weather window [t - history_hours + 1, t]
+        # is complete and the target window [t + 1, t + predict_hours] has
+        # complete temperatures.
+        complete = [
             t
             for t in range(history_hours - 1, len(self.timestamps) - predict_hours)
             if weather_complete[t - history_hours + 1 : t + 1].all()
-            and has_image[t - image_history_hours + 1 : t + 1].all()
             and target_complete[t + 1 : t + predict_hours + 1].all()
         ]
+        # ... and has images if the image window [t - image_history_hours + 1, t]
+        # has an image for every hour
+        with_images = {
+            t for t in complete if has_image[t - image_history_hours + 1 : t + 1].all()
+        }
+        if not with_images:
+            raise ValueError(
+                "No hour has satellite images for all IMAGE_HISTORY_HOURS hours, run preprocess.py again"
+            )
+
+        # The evaluation (validation and test) year is chosen among the years with
+        # images, so it is the same for the image and the weather-only model
+        self.eval_year = choose_eval_year([self.timestamps[t] for t in with_images])
+
+        # Samples need images, except training samples of the weather-only model
+        # when TRAIN_WITHOUT_IMAGES is set (then years without satellite data,
+        # for example DMI years before 2025, are also used for training).
+        images_optional = TRAIN_WITHOUT_IMAGES and not USE_IMAGES
+        self.valid_indices = [
+            t
+            for t in complete
+            if t in with_images or (images_optional and self.timestamps[t].year != self.eval_year)
+        ]
+
+        years = sorted({self.timestamps[t].year for t in self.valid_indices})
+        print(f"\nDMI files: {[path.name for path in DMI_DATA]}")
+        print(f"Years with samples: {years} (evaluation year {self.eval_year})")
+        print(f"Samples without satellite images: {len(self.valid_indices) - len(with_images)}")
 
     @property
     def images(self):
@@ -131,9 +187,10 @@ class WeatherDataset(Dataset):
         weather = weather.permute(1, 0, 2)
 
         if USE_IMAGES:
-            # Only the last image_history_hours images
+            # Only the last image_history_hours images (rows of images.pt)
             # uint8 [T_img, C, H, W] -> float in [0, 1]
-            images = self.images[t - self.image_history_hours + 1 : t + 1].float() / 255
+            rows = self.image_index[t - self.image_history_hours + 1 : t + 1]
+            images = self.images[rows].float() / 255
         else:
             # Weather-only model: skip reading images (the model ignores them)
             images = torch.zeros(0)
@@ -164,27 +221,39 @@ def get_season(week_start):
     return "Autumn"
 
 
-def split_timestamps(timestamps):
+def split_timestamps(timestamps, eval_year=None):
     """
     Split prediction timestamps into train, validation and test.
 
-    - Training: every year except the newest. The targets of a training sample
-      must also lie before the evaluation year.
-    - Validation/test: the newest year, split into whole weeks. Within each
-      season, the weeks are shuffled (fixed seed) and divided roughly in half.
+    - Validation/test: the evaluation year (see choose_eval_year, normally
+      WeatherDataset.eval_year), split into whole weeks. Within each season,
+      the weeks are shuffled (fixed seed) and divided roughly in half.
+    - Training: every other year, before and after the evaluation year. No hour
+      of a training sample (input or target) may be an hour that an evaluation
+      sample uses, so a gap of about HISTORY_HOURS + PREDICT_HOURS hours is left
+      on each side of the evaluation year.
+
+    Returns train, val, test and (first, last): the first and last hour used by
+    evaluation samples. Hours in between are left out of the normalisation.
     """
-    years = sorted({t.year for t in timestamps})
-    if len(years) < 2:
-        raise ValueError("At least two years of valid data are required.")
-
-    train_years, eval_year = years[:-1], years[-1]
+    if eval_year is None:
+        eval_year = choose_eval_year(timestamps)
+    hour = pd.Timedelta(hours=1)
     eval_start = pd.Timestamp(year=eval_year, month=1, day=1, tz="UTC")
-    horizon = pd.Timedelta(hours=PREDICT_HOURS)
+    eval_end = pd.Timestamp(year=eval_year + 1, month=1, day=1, tz="UTC")
+    # From the first input hour of the first evaluation sample to the last
+    # target hour of the last one
+    eval_first = eval_start - (HISTORY_HOURS - 1) * hour
+    eval_last = eval_end - hour + PREDICT_HOURS * hour
 
-    train = [t for t in timestamps if t.year in train_years and t + horizon < eval_start]
+    def overlaps_evaluation(t):
+        return t + PREDICT_HOURS * hour >= eval_first and t - (HISTORY_HOURS - 1) * hour <= eval_last
+
+    train = [t for t in timestamps if t.year != eval_year and not overlaps_evaluation(t)]
     evaluation = [t for t in timestamps if t.year == eval_year]
     if not train or not evaluation:
         raise ValueError("Training or evaluation dataset is empty.")
+    train_years = sorted({t.year for t in train})
 
     # Group evaluation weeks by season
     season_weeks = {"Winter": [], "Spring": [], "Summer": [], "Autumn": []}
@@ -224,7 +293,7 @@ def split_timestamps(timestamps):
             f"{sum(w in test_weeks for w in weeks)} testing"
         )
 
-    return train, val, test, eval_start
+    return train, val, test, (eval_first, eval_last)
 
 
 def create_dataloaders():
@@ -232,11 +301,11 @@ def create_dataloaders():
 
     # Prediction timestamp of every sample, in dataset order
     sample_timestamps = [dataset.timestamps[t] for t in dataset.valid_indices]
-    train, val, test, eval_start = split_timestamps(sample_timestamps)
+    train, val, test, (eval_first, eval_last) = split_timestamps(sample_timestamps, dataset.eval_year)
 
-    # Normalise with statistics from the training period only, so no
+    # Normalise with statistics from outside the evaluation period only, so no
     # information from the evaluation year leaks into preprocessing.
-    train_hours = torch.tensor(dataset.timestamps < eval_start)
+    train_hours = torch.tensor((dataset.timestamps < eval_first) | (dataset.timestamps > eval_last))
     train_weather = dataset.weather[train_hours]
     train_weather = train_weather.reshape(-1, len(FEATURE_COLUMNS)).double().numpy()
     feature_mean = np.nanmean(train_weather, axis=0)
@@ -269,8 +338,9 @@ def create_dataloaders():
     if NUM_WORKERS > 0:
         loader_options["prefetch_factor"] = 1
 
-    # A seeded generator makes the shuffle order (and the worker seeds) repeatable
-    generator = torch.Generator().manual_seed(SEED)
+    # Shuffle with the seed the run was started with (torch.manual_seed), so the
+    # shuffle order changes with the seed and a run can still be repeated
+    generator = torch.Generator().manual_seed(torch.initial_seed())
     train_dataloader = DataLoader(train_dataset, shuffle=True, generator=generator, **loader_options)
     val_dataloader = DataLoader(val_dataset, shuffle=False, **loader_options)
     test_dataloader = DataLoader(test_dataset, shuffle=False, **loader_options)

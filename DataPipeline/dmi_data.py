@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+import zipfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -45,7 +46,7 @@ except ImportError:
 # ============================== Settings ==============================
 
 # Default year; choose another with: python -m DataPipeline.dmi_data --year 2025
-year = 2025
+year = 2022
 
 BASE_DIR = PROJECT_ROOT / "Data" / "DMI"
 
@@ -73,6 +74,8 @@ HOURLY_OUTPUT_FILE = (
 )
 
 FILE_PATTERN = "*.txt"
+# Monthly zip archives (e.g. 2022-01.zip) are read directly, without unpacking.
+ZIP_PATTERN = "*.zip"
 
 # Lookup structures used by the worker processes.
 PARAM_SET = frozenset(PARAMETERS)
@@ -126,9 +129,25 @@ def load_selected_stations():
 
     return selected_ids, station_coordinates
 
-def read_geojson_features(file_path):
+def read_source_bytes(source):
     """
-    Read DMI measurement files.
+    Return (name, bytes) for a source.
+
+    A source is either a path to a .txt file, or a tuple
+    (zip_path, member_name) pointing at a .txt file inside a zip archive.
+    """
+
+    if isinstance(source, tuple):
+        zip_path, member = source
+        with zipfile.ZipFile(zip_path) as archive:
+            return f"{Path(zip_path).name}:{member}", archive.read(member)
+
+    return source.name, source.read_bytes()
+
+
+def read_geojson_features(source):
+    """
+    Read DMI measurement files (loose .txt or a .txt inside a zip).
 
     Supports:
     1. A single GeoJSON document containing a FeatureCollection.
@@ -137,7 +156,7 @@ def read_geojson_features(file_path):
     """
 
     # Read bytes: orjson (and json) parse bytes directly, skipping a decode.
-    content = file_path.read_bytes()
+    name, content = read_source_bytes(source)
 
     # First, try reading the entire file as one JSON document.
     try:
@@ -171,7 +190,7 @@ def read_geojson_features(file_path):
 
         except json.JSONDecodeError as error:
             raise ValueError(
-                f"Invalid JSON in {file_path.name}, "
+                f"Invalid JSON in {name}, "
                 f"line {line_number}: {error}"
             ) from error
 
@@ -206,13 +225,19 @@ def _init_worker(selected_ids):
     _station_dtype = pd.CategoricalDtype(sorted(selected_ids))
 
 
+def _source_name(source):
+    if isinstance(source, tuple):
+        return f"{Path(source[0]).name}:{source[1]}"
+    return source.name
+
+
 def _read_file(file_path):
     """Runs in a worker process. Returns (name, frame, coords, error)."""
 
     try:
         features = read_geojson_features(file_path)
     except Exception as error:
-        return file_path.name, None, {}, f"{type(error).__name__}: {error}"
+        return _source_name(file_path), None, {}, f"{type(error).__name__}: {error}"
 
     observed_list, station_list, parameter_list, value_list = [], [], [], []
     coords = {}
@@ -253,7 +278,7 @@ def _read_file(file_path):
                 coords[station_id] = (xy[0], xy[1])
 
     if not observed_list:
-        return file_path.name, None, coords, None
+        return _source_name(file_path), None, coords, None
 
     frame = pd.DataFrame(
         {
@@ -266,7 +291,55 @@ def _read_file(file_path):
         }
     ).dropna(subset=["observed", "value"])
 
-    return file_path.name, frame, coords, None
+    return _source_name(file_path), frame, coords, None
+
+
+def collect_sources(data_dir):
+    """
+    Find all measurement files under data_dir: loose .txt files and .txt
+    files inside .zip archives. If the same day exists both loose and in a
+    zip, the loose file is used, so no day is counted twice.
+    """
+
+    sources = {}
+
+    for path in data_dir.rglob(FILE_PATTERN):
+        if not path.name.startswith("._"):
+            sources.setdefault(path.name, path)
+
+    n_loose = len(sources)
+    n_zip = n_skipped = 0
+
+    for zip_path in sorted(data_dir.rglob(ZIP_PATTERN)):
+        if zip_path.name.startswith("._"):
+            continue
+        try:
+            with zipfile.ZipFile(zip_path) as archive:
+                members = archive.namelist()
+        except zipfile.BadZipFile:
+            print(f"\nSkipping damaged zip file: {zip_path.name}")
+            continue
+
+        for member in members:
+            base = Path(member).name
+            if (
+                member.endswith("/")
+                or not base.endswith(".txt")
+                or base.startswith("._")
+                or member.startswith("__MACOSX/")
+            ):
+                continue
+            if base in sources:
+                n_skipped += 1
+                continue
+            sources[base] = (str(zip_path), member)
+            n_zip += 1
+
+    print(f"\nLoose .txt files: {n_loose:,} | inside zip files: {n_zip:,}")
+    if n_skipped:
+        print(f"Skipped {n_skipped:,} zipped files that also exist unpacked.")
+
+    return [sources[name] for name in sorted(sources)]
 
 
 def extract_measurements(selected_ids):
@@ -277,14 +350,12 @@ def extract_measurements(selected_ids):
             f"Year data folder not found: {DATA_DIR}"
         )
 
-    files = sorted(
-        p for p in DATA_DIR.rglob(FILE_PATTERN)
-        if not p.name.startswith("._")
-    )
+    files = collect_sources(DATA_DIR)
 
     if not files:
         raise FileNotFoundError(
-            f"No {FILE_PATTERN} files found under: {DATA_DIR}"
+            f"No {FILE_PATTERN} files (loose or inside {ZIP_PATTERN}) "
+            f"found under: {DATA_DIR}"
         )
 
     print(f"\nFound {len(files):,} measurement files.")

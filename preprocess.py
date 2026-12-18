@@ -10,13 +10,21 @@ hour in all saved files:
 
     weather.pt    float32 [T, N, F]   every feature in WEATHER_PT_COLUMNS (PARAMETERS.py),
                                       short gaps interpolated, NaN where still missing
-    images.pt     uint8   [T, C, H, W] satellite image for each hour (zeros if missing)
+    images.pt     uint8   [I, C, H, W] satellite images, only for the hours that have one
     metadata.pt   dict with "timestamps" (ISO strings), "has_image" (bool [T]),
+                  "image_index" (long [T], row in images.pt, -1 if no image),
                   "stations" and "feature_columns"
 
-T: hours, N: stations, F: features, C/H/W: image channels/height/width.
+T: hours, N: stations, F: features, I: hours with an image,
+C/H/W: image channels/height/width.
+
+Every weather_hourly_YEAR.csv is used (see find_dmi_files in PARAMETERS.py),
+so after downloading a new year, just run this script again. Satellite images
+are read from the PNG files, or, for hours whose PNG is no longer on disk,
+taken from the images.pt of the previous run.
 """
 
+import os
 import warnings
 
 import numpy as np
@@ -27,6 +35,7 @@ from torchvision.io import ImageReadMode, read_image
 from torchvision.transforms.functional import resize
 
 from PARAMETERS import *
+from dataloader import image_index_from_metadata
 
 
 # Columns read from the DMI CSV files
@@ -35,8 +44,12 @@ CSV_COLUMNS = BASE_FEATURE_COLUMNS + STATION_EXTRA_COLUMNS + NATIONAL_MEAN_PARAM
 
 def load_weather():
     """Load DMI data and mark physically impossible values as missing (NaN)."""
+    if not DMI_DATA:
+        raise FileNotFoundError(f"No weather_hourly_YEAR.csv found in {DMI_DATA_DIR} or {PROJECT_ROOT}")
+    print("DMI files:")
     frames = []
     for path in DMI_DATA:
+        print(f"  {path.relative_to(PROJECT_ROOT)}")
         frame = pd.read_csv(path, dtype={"station_id": str})
         missing = [c for c in CSV_COLUMNS if c not in frame.columns]
         if missing:
@@ -48,6 +61,8 @@ def load_weather():
     weather = pd.concat(frames, ignore_index=True)
     weather = weather[weather["station_id"].isin(DMI_STATIONS)].copy()
     weather["timestamp"] = pd.to_datetime(weather["timestamp"], utc=True)
+    # Files of neighbouring years may overlap by an hour; keep one row per station-hour
+    weather = weather.drop_duplicates(["timestamp", "station_id"], keep="last")
 
     weather[CSV_COLUMNS] = weather[CSV_COLUMNS].apply(pd.to_numeric, errors="coerce")
 
@@ -102,6 +117,8 @@ def fill_short_gaps(weather_array, max_gap, label="weather"):
 
 def load_image_paths():
     """Return a dict {timestamp: image path} for satellite images that exist on disk."""
+    if not EUMETSAT_DATA.is_file():
+        return {}
     satellite = pd.read_csv(EUMETSAT_DATA)
     satellite["timestamp"] = pd.to_datetime(satellite["timestamp"], utc=True)
 
@@ -110,6 +127,23 @@ def load_image_paths():
     exists = paths.map(Path.is_file)
 
     return dict(zip(satellite["timestamp"][exists], paths[exists]))
+
+
+def load_previous_images():
+    """
+    Images saved by the previous run of this script, {timestamp: image}, so the
+    PNG files do not have to be kept. The file is memory mapped, so an image is
+    only read from disk when it is used.
+    """
+    images_file = PROCESSED_DATA_DIR / "images.pt"
+    metadata_file = PROCESSED_DATA_DIR / "metadata.pt"
+    if not (images_file.is_file() and metadata_file.is_file()):
+        return {}
+    metadata = torch.load(metadata_file, weights_only=False)
+    images = torch.load(images_file, mmap=True)
+    timestamps = pd.to_datetime(metadata["timestamps"], utc=True)
+    rows = image_index_from_metadata(metadata).tolist()
+    return {timestamp: images[row] for timestamp, row in zip(timestamps, rows) if row >= 0}
 
 
 def decode_image(path):
@@ -187,23 +221,53 @@ def main():
     # IMAGES: [T, C, H, W]
     # --------------------------------------------------
     image_paths = load_image_paths()
-    has_image = torch.tensor([t in image_paths for t in timestamps])
+    previous_images = load_previous_images()
+
+    # Hours with an image, from a PNG file or else from the previous images.pt
+    image_hours = [t for t in timestamps if t in image_paths or t in previous_images]
+    if not image_hours:
+        raise FileNotFoundError(
+            f"No satellite images found in {EUMETSAT_IMAGE_ROOT} or {PROCESSED_DATA_DIR / 'images.pt'}"
+        )
+
+    def get_image(timestamp):
+        if timestamp in image_paths:
+            return decode_image(image_paths[timestamp])
+        return previous_images[timestamp]
 
     # Use the first image to find the image shape, then fill a preallocated
     # tensor (stacking a list would need twice the memory).
-    first_path = image_paths[timestamps[has_image.nonzero()[0].item()]]
-    image_shape = decode_image(first_path).shape
-    images = torch.zeros((len(timestamps), *image_shape), dtype=torch.uint8)
+    image_shape = get_image(image_hours[0]).shape
+    images = torch.zeros((len(image_hours), *image_shape), dtype=torch.uint8)
+    from_png = 0
+    for row, timestamp in enumerate(image_hours):
+        image = get_image(timestamp)
+        if image.shape != image_shape:
+            raise ValueError(
+                f"Image for {timestamp} has shape {tuple(image.shape)}, expected {tuple(image_shape)}. "
+                "Images from the previous images.pt cannot be resized, so RE_SIZE and "
+                "CONV_IMAGE_SIZE must match the previous run (or put the PNG files back)."
+            )
+        images[row] = image
+        from_png += timestamp in image_paths
 
-    for i, timestamp in enumerate(timestamps):
-        if has_image[i]:
-            images[i] = decode_image(image_paths[timestamp])
+        if row % 1000 == 0:
+            print(f"Loaded images for {row}/{len(image_hours)} hours")
 
-        if i % 1000 == 0:
-            print(f"Decoded images for {i}/{len(timestamps)} hours")
+    row_of_hour = {timestamp: row for row, timestamp in enumerate(image_hours)}
+    image_index = torch.tensor([row_of_hour.get(t, -1) for t in timestamps], dtype=torch.long)
+    has_image = image_index >= 0
 
-    torch.save(images, PROCESSED_DATA_DIR / "images.pt")
-    print(f"Saved images {tuple(images.shape)}")
+    # Write to a temporary file first: the previous images.pt may still be in use
+    # (memory mapped) above, and a crash halfway should not destroy it
+    temporary_file = PROCESSED_DATA_DIR / "images.pt.tmp"
+    torch.save(images, temporary_file)
+    del previous_images, images
+    os.replace(temporary_file, PROCESSED_DATA_DIR / "images.pt")
+    print(
+        f"Saved images {(len(image_hours), *image_shape)}: {from_png} from PNG files, "
+        f"{len(image_hours) - from_png} from the previous images.pt"
+    )
 
     # --------------------------------------------------
     # METADATA
@@ -211,6 +275,7 @@ def main():
     metadata = {
         "timestamps": [t.isoformat() for t in timestamps],
         "has_image": has_image,
+        "image_index": image_index,
         "stations": stations,
         "feature_columns": WEATHER_PT_COLUMNS,
     }

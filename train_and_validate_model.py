@@ -2,6 +2,7 @@ import json
 import random
 import pandas as pd
 
+from Model import model
 from PARAMETERS import *
 from train import train
 from validate import validate
@@ -19,7 +20,10 @@ def set_seed(seed):
 
 
 def main():
-    set_seed(SEED)
+    # A random seed unless SEED is set; it is saved, so the run can be repeated
+    seed = SEED if SEED is not None else random.randrange(2**32)
+    set_seed(seed)
+    print(f"Seed: {seed}")
 
     # Create folder for this run. Stop if it already exists.
     run_directory = Path("Model") / f"Run{RUN}"
@@ -33,6 +37,14 @@ def main():
 
     # Create model, loss function, and optimizer.
     model = FullModel().to(DEVICE)
+    
+    n_params = sum(p.numel() for p in model.parameters())
+    n_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f"Parameters: {n_params:,} (trainable: {n_trainable:,})")
+
+    for name, module in model.named_children():
+        print(f"{name:16s} {sum(p.numel() for p in module.parameters()):,}")
+    
     loss_fn = LOSS_FUNCTION
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
     # Lower the learning rate when the validation loss stops improving
@@ -44,7 +56,7 @@ def main():
     # are kept even if the run is stopped early.
     hyperparameters = {
         "run": RUN,
-        "seed": SEED,
+        "seed": seed,
         "training": {
             "learning_rate": LEARNING_RATE,
             "epochs": EPOCHS,

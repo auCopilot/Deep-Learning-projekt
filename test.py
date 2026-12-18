@@ -19,7 +19,7 @@ from PARAMETERS import *
 from Model.model import FullModel
 from dataloader import create_dataloaders
 
-DEFAULT_RUN = 29
+DEFAULT_RUN = 46
 
 
 def test(dataloader, model):

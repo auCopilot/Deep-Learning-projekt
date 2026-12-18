@@ -1,0 +1,234 @@
+{
+    "run": 36,
+    "seed": 42,
+    "training": {
+        "learning_rate": 0.001,
+        "epochs": 100,
+        "batch_size": 32,
+        "shuffle": true,
+        "loss_function": "MSELoss",
+        "patience": 6,
+        "device": "mps",
+        "history_hours": 24,
+        "image_history_hours": 24,
+        "use_images": false,
+        "predict_hours": 10,
+        "predict_temperature_change": true,
+        "dropout": 0.2,
+        "grad_clip_norm": 1.0,
+        "lr_scheduler": {
+            "name": "ReduceLROnPlateau",
+            "factor": 0.5,
+            "patience": 3
+        }
+    },
+    "optimizer": {
+        "name": "AdamW",
+        "settings": {
+            "lr": 0.001,
+            "betas": [
+                0.9,
+                0.999
+            ],
+            "eps": 1e-08,
+            "weight_decay": 0.0001,
+            "amsgrad": false,
+            "maximize": false,
+            "foreach": null,
+            "capturable": false,
+            "differentiable": false,
+            "fused": null,
+            "decoupled_weight_decay": true
+        }
+    },
+    "data": {
+        "dmi": {
+            "files": [
+                "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/DMI/weather_hourly_2023.csv",
+                "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/DMI/weather_hourly_2024.csv",
+                "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/weather_hourly_2025.csv",
+                "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/weather_hourly_2026.csv"
+            ],
+            "features": [
+                "temp_dry",
+                "humidity",
+                "wind_speed",
+                "pressure",
+                "wind_dir_sin",
+                "wind_dir_cos",
+                "pressure_at_sea",
+                "pressure_tendency_3h",
+                "wind_gust_always_past1h",
+                "radia_glob_mean",
+                "precip_past1h_mean",
+                "hour_sin",
+                "hour_cos",
+                "day_of_year_sin",
+                "day_of_year_cos"
+            ],
+            "stations": [
+                "06030",
+                "06041",
+                "06056",
+                "06058",
+                "06060",
+                "06065",
+                "06068",
+                "06070",
+                "06072",
+                "06073",
+                "06080",
+                "06081",
+                "06096",
+                "06102",
+                "06104",
+                "06110",
+                "06116",
+                "06118",
+                "06119",
+                "06120",
+                "06123",
+                "06124",
+                "06126",
+                "06135",
+                "06138",
+                "06141",
+                "06147",
+                "06149",
+                "06151",
+                "06188"
+            ],
+            "station_count": 30,
+            "country": "DNK",
+            "require_all_parameters": true,
+            "excluded_regions": [
+                "Bornholm",
+                "Anholt"
+            ],
+            "excluded_station_count": 6,
+            "raw_parameters": [
+                "temp_dry",
+                "humidity",
+                "wind_speed",
+                "pressure",
+                "wind_dir",
+                "pressure_at_sea",
+                "wind_gust_always_past1h",
+                "radia_glob",
+                "precip_past1h"
+            ],
+            "valid_ranges": {
+                "temp_dry": [
+                    -40,
+                    40
+                ],
+                "humidity": [
+                    0,
+                    100
+                ],
+                "wind_speed": [
+                    0,
+                    55
+                ],
+                "pressure": [
+                    900,
+                    1100
+                ],
+                "pressure_at_sea": [
+                    900,
+                    1100
+                ],
+                "wind_gust_always_past1h": [
+                    0,
+                    70
+                ],
+                "radia_glob": [
+                    -20,
+                    1400
+                ],
+                "precip_past1h": [
+                    0,
+                    100
+                ]
+            },
+            "extra_features": [
+                "pressure_at_sea",
+                "pressure_tendency_3h",
+                "wind_gust_always_past1h",
+                "radia_glob_mean",
+                "precip_past1h_mean"
+            ],
+            "national_mean_min_stations": 5,
+            "require_all_stored_features": true
+        },
+        "samples": {
+            "train": 11259,
+            "validation": 2486,
+            "test": 2576
+        },
+        "eumetsat": {
+            "metadata_file": "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/EUMETSAT/satellite_images.csv",
+            "image_directory": "/Users/mathias/Documents/GitHub/Deep-Learning-projekt/Data/EUMETSAT/images",
+            "image_size": [
+                128,
+                128
+            ],
+            "resize": false
+        }
+    },
+    "model": {
+        "dmi_lstm": {
+            "input_size": 450,
+            "hidden_size": 64,
+            "num_layers": 2
+        },
+        "eumetsat_cnn": {
+            "input_channels": 3,
+            "embedding_size": 128,
+            "blocks": [
+                {
+                    "in_channels": 3,
+                    "out_channels": 32,
+                    "kernel_size": 3,
+                    "stride": 1,
+                    "padding": 1,
+                    "pool_kernel_size": 2,
+                    "pool_stride": 2
+                },
+                {
+                    "in_channels": 32,
+                    "out_channels": 64,
+                    "kernel_size": 3,
+                    "stride": 1,
+                    "padding": 1,
+                    "pool_kernel_size": 2,
+                    "pool_stride": 2
+                },
+                {
+                    "in_channels": 64,
+                    "out_channels": 128,
+                    "kernel_size": 3,
+                    "stride": 1,
+                    "padding": 1,
+                    "pool_kernel_size": 2,
+                    "pool_stride": 2
+                }
+            ],
+            "global_average_pool_size": 4,
+            "projection": {
+                "in_features": 2048,
+                "out_features": 128
+            }
+        },
+        "eumetsat_cnn_lstm": {
+            "input_size": 128,
+            "hidden_size": 64,
+            "num_layers": 2
+        },
+        "prediction_head": {
+            "input_size": 64,
+            "hidden_size": 128,
+            "output_size": 300
+        }
+    }
+}

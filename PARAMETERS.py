@@ -3,6 +3,7 @@
 Shared configuration for data processing, training, and model architecture.
 """
 
+import re
 import torch
 from torch import nn
 from pathlib import Path
@@ -10,11 +11,11 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # Training and validation
 # ---------------------------------------------------------------------------
-RUN = 30  # Run30: first run with the extra DMI features (EXTRA_FEATURE_COLUMNS). Run29: base features only. # Run27 (Colab) and Run28: 24 image hours, no seed. Run24: test run, 5 epochs
-SEED = 42  # Seeds Python, NumPy and PyTorch, so runs can be repeated (change it to test run-to-run noise)
+RUN = 46  # Run40: as Run38 but PATIENCE 10, WEIGHT_DECAY 1e-3, DROPOUT 0.3. Run38: DMI 2022-2026 (2022 added). Run36: 30 stations (06019, 06031, 06082, 06109 removed) and DMI 2023-2026. Run30: first run with the extra DMI features (EXTRA_FEATURE_COLUMNS). Run29: base features only. # Run27 (Colab) and Run28: 24 image hours, no seed. Run24: test run, 5 epochs
+SEED = None  # None: a new random seed every run (printed and saved in hyperparameters.json). A number (e.g. 42) repeats a run exactly
 LEARNING_RATE = 0.001
 EPOCHS = 100
-BATCH_SIZE = 16
+BATCH_SIZE = 64
 SHUFFLE = True
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device(
@@ -26,8 +27,8 @@ NUM_WORKERS = 2
 PATIENCE = 6  # Number of epochs to wait for improvement before early stopping
 
 # Regularisation and optimisation
-DROPOUT = 0.2                # Dropout between the LSTM layers and in the prediction head
-WEIGHT_DECAY = 1e-4          # AdamW weight decay, discourages large weights (overfitting)
+DROPOUT = 0.2              # Dropout between the LSTM layers and in the prediction head
+WEIGHT_DECAY = 1e-2          # AdamW weight decay, discourages large weights (overfitting)
 GRAD_CLIP_NORM = 1.0         # Clip gradients to this norm, keeps LSTM training stable
 LR_SCHEDULER_FACTOR = 0.5    # Multiply the learning rate by this ...
 LR_SCHEDULER_PATIENCE = 3    # ... after this many epochs without validation improvement
@@ -36,18 +37,31 @@ LR_SCHEDULER_PATIENCE = 3    # ... after this many epochs without validation imp
 # temperature itself. The loss is still in degrees C squared and comparable
 # between runs, because the prediction error is the same either way.
 PREDICT_TEMPERATURE_CHANGE = True
-HISTORY_HOURS = 24 #number of hours of DMI weather to use as input for prediction
+HISTORY_HOURS = 2 #number of hours of DMI weather to use as input for prediction
 PREDICT_HOURS = 10 #number of hours to predict ahead
 
 # Number of most recent hours of satellite images given to the model (at most
 # HISTORY_HOURS). Fewer images make training faster, and since a sample needs an
 # image for each of these hours, fewer hours also gives more valid samples.
-IMAGE_HISTORY_HOURS = 6
+IMAGE_HISTORY_HOURS = 2
 
 # False trains a weather-only model (no satellite branch), for the ablation study.
-# The samples are the same either way (they still need images), so the two
-# models are compared on exactly the same train/validation/test hours.
-USE_IMAGES = True
+# Validation and test samples always need images, so the two models are
+# compared on exactly the same validation/test hours.
+USE_IMAGES = False
+
+# Satellite images only exist for some years (EUMETSAT from 2025), but DMI data
+# can go further back. True: the weather-only model (USE_IMAGES = False) also
+# trains on hours without images, so every DMI year is used for training.
+# False: every sample needs images, as up to Run35 (same training hours as the
+# image model). Has no effect when USE_IMAGES is True.
+TRAIN_WITHOUT_IMAGES = True
+
+# Year used for validation and test (split into whole weeks, see dataloader.py).
+# Every other year is used for training, also years after it. None picks the
+# newest complete year with satellite images (one with samples in both January
+# and December), so an unfinished current year is used for training instead.
+EVAL_YEAR = None
 
 
 # ---------------------------------------------------------------------------
@@ -58,8 +72,27 @@ DATA_DIR = PROJECT_ROOT / "Data"
 DMI_DATA_DIR = DATA_DIR / "DMI"
 EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
 
-# DMI data: every weather_hourly_YEAR.csv in Data/DMI
-DMI_DATA = sorted(DMI_DATA_DIR.glob("weather_hourly_*.csv"))
+def find_dmi_files():
+    """
+    Every weather_hourly_YEAR.csv, sorted by year, so a newly downloaded year is
+    used without changing any code. Searched in Data/DMI (with subfolders) and in
+    the project root. If a year is in both places, the file in Data/DMI is used.
+    """
+    candidates = sorted(DMI_DATA_DIR.rglob("weather_hourly_*.csv")) + sorted(
+        PROJECT_ROOT.glob("weather_hourly_*.csv")
+    )
+    files = {}
+    for path in candidates:
+        # fullmatch also skips macOS "._weather_hourly_..." files
+        match = re.fullmatch(r"weather_hourly_(\d{4})\.csv", path.name)
+        if match:
+            files.setdefault(int(match.group(1)), path)
+    return [files[year] for year in sorted(files)]
+
+
+# DMI data: one weather_hourly_YEAR.csv per year (made by DataPipeline/dmi_data.py)
+DMI_DATA = find_dmi_files()
+DMI_YEARS = [int(re.search(r"\d{4}", path.name).group()) for path in DMI_DATA]
 
 # EUMETSAT data
 EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
@@ -111,7 +144,7 @@ STATION_EXTRA_COLUMNS = ["pressure_at_sea", "wind_gust_always_past1h"]
 PRESSURE_TENDENCY_HOURS = 3
 PRESSURE_TENDENCY_COLUMN = f"pressure_tendency_{PRESSURE_TENDENCY_HOURS}h"
 # Parameters only some stations measure (radiation about 19, precipitation about
-# 25 of the 34). Every hour they are averaged over the stations that report them,
+# 25 of the original 34). Every hour they are averaged over the stations that report them,
 # and that average is given to every station, so no station has to be dropped.
 NATIONAL_MEAN_PARAMETERS = ["radia_glob", "precip_past1h"]
 NATIONAL_MEAN_COLUMNS = [f"{p}_mean" for p in NATIONAL_MEAN_PARAMETERS]
@@ -146,10 +179,13 @@ TIME_FEATURE_COLUMNS = ["hour_sin", "hour_cos", "day_of_year_sin", "day_of_year_
 # Model input features
 FEATURE_COLUMNS = RAW_FEATURE_COLUMNS + (TIME_FEATURE_COLUMNS if USE_TIME_FEATURES else [])
 # Excluded because of many long gaps in their data: 06032, 06049, 06108
+# Excluded from Run36 because they did not measure pressure before 2024-2025
+# (06019 until November 2024), so 2023-2024 had almost no complete hours:
+# 06019, 06031, 06082, 06109
 DMI_STATIONS = [
-    "06019", "06030", "06031", "06041", "06056", "06058",
+    "06030", "06041", "06056", "06058",
     "06060", "06065", "06068", "06070", "06072", "06073", "06080",
-    "06081", "06082", "06096", "06102", "06104", "06109", "06110",
+    "06081", "06096", "06102", "06104", "06110",
     "06116", "06118", "06119", "06120", "06123", "06124", "06126", "06135",
     "06138", "06141", "06147", "06149", "06151", "06188",
 ]

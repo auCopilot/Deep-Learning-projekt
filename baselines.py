@@ -36,7 +36,7 @@ def main():
     valid = np.array(dataset.valid_indices)
     sample_timestamps = [dataset.timestamps[t] for t in valid]
 
-    train, val, test, eval_start = split_timestamps(sample_timestamps)
+    train, val, test, _ = split_timestamps(sample_timestamps, dataset.eval_year)
     splits = {}
     for name, split in [("train", train), ("val", val), ("test", test)]:
         split = set(split)
