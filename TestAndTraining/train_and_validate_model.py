@@ -22,7 +22,7 @@ def main():
     # Create model, loss function, and optimizer.
     model = FullModel().to(DEVICE)
     loss_fn = LOSS_FUNCTION
-    optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
 
     train_losses = []
     val_losses = []

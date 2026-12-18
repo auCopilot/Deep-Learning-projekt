@@ -14,7 +14,7 @@ class DMI_LSTM(nn.Module):
     def __init__(self):
         super().__init__()
         # **DMI_LSTM_PARAMS unpacks the parameters defined in PARAMETERS.py for the LSTM layer
-        self.lstm =nn.LSTM(**DMI_LSTM_PARAMS, batch_first=True)  #batch_first=True ensures input shape is (batch, seq, feature)
+        self.lstm = nn.LSTM(**DMI_LSTM_PARAMS, batch_first=True, dropout=0.2)  #batch_first=True ensures input shape is (batch, seq, feature)
            
 
     def forward(self, x):

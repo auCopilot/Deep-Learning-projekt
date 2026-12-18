@@ -10,10 +10,15 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # Training and validation
 # ---------------------------------------------------------------------------
+<<<<<<< Updated upstream
 RUN = 29
+=======
+RUN = 6
+>>>>>>> Stashed changes
 LEARNING_RATE = 0.001
+WEIGHT_DECAY = 0.05
 EPOCHS = 100
-BATCH_SIZE = 8
+BATCH_SIZE = 4
 SHUFFLE = True
 TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
 LOSS_FUNCTION = nn.MSELoss()

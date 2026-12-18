@@ -17,7 +17,7 @@ class EUMETSAT_CNN_LSTM(nn.Module):
         super().__init__()
         # Initialize the CNN and LSTM components
         self.cnn = EUMETSAT_CNN()
-        self.eumetsatlstm = nn.LSTM(**EUMETSAT_LSTM_PARAMS, batch_first=True)  #batch_first=True ensures input shape is (batch, seq, feature)
+        self.eumetsatlstm = nn.LSTM(**EUMETSAT_LSTM_PARAMS, batch_first=True, dropout=0.2)  #batch_first=True ensures input shape is (batch, seq, feature)
 
     def forward(self, x):
         # The dimensions of x are saved
