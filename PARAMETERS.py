@@ -1,4 +1,3 @@
-
 """
 Shared configuration for data processing, training, and model architecture.
 """
@@ -7,15 +6,17 @@ import torch
 from torch import nn
 from pathlib import Path
 import numpy as np
-# ---------------------------------------------------------------------------
+
+# ----------------------------------------------------------------------
 # Training and validation
-# ---------------------------------------------------------------------------
-RUN = 23
+# ----------------------------------------------------------------------
+# Earlier runs: Run24 was a 5-epoch test run. Run27 (Colab) and Run28
+# used 24 image hours and no seed.
+RUN = 29
 LEARNING_RATE = 0.001
 EPOCHS = 100
-BATCH_SIZE = 8
+BATCH_SIZE = 16
 SHUFFLE = True
-TRAIN_VALIDATION_SPLIT = (0.9, 0.1)
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device(
     "cuda" if torch.cuda.is_available()
@@ -23,58 +24,97 @@ DEVICE = torch.device(
     else "cpu"
 )
 NUM_WORKERS = 2
-PATIENCE = 12  # Number of epochs to wait for improvement before early stopping
-HISTORY_HOURS = 24 #number of hours to use as input for prediction
-PREDICT_HOURS = 10 #number of hours to predict ahead
+
+# Number of epochs to wait for improvement before early stopping.
+PATIENCE = 12
+
+# Regularisation and optimisation.
+# Dropout between the LSTM layers and in the prediction head.
+DROPOUT = 0.2
+# AdamW weight decay, discourages large weights (overfitting).
+WEIGHT_DECAY = 1e-4
+# Clip gradients to this norm, keeps LSTM training stable.
+GRAD_CLIP_NORM = 1.0
+# Multiply the learning rate by LR_SCHEDULER_FACTOR after
+# LR_SCHEDULER_PATIENCE epochs without validation improvement.
+LR_SCHEDULER_FACTOR = 0.5
+LR_SCHEDULER_PATIENCE = 3
+
+# Predict the change in temperature from the current hour instead of
+# the temperature itself. The loss is still in degrees C squared and
+# comparable between runs, because the prediction error is the same
+# either way.
+PREDICT_TEMPERATURE_CHANGE = True
+
+# Number of hours of DMI weather used as input for a prediction.
+HISTORY_HOURS = 24
+# Number of hours to predict ahead.
+PREDICT_HOURS = 10
+
+# Number of most recent hours of satellite images given to the model
+# (at most HISTORY_HOURS). Fewer images make training faster, and since
+# a sample needs an image for each of these hours, fewer hours also
+# gives more valid samples.
+IMAGE_HISTORY_HOURS = 6
+
+# False trains a weather-only model (no satellite branch) for the
+# ablation study. The samples are the same either way (they still need
+# images), so the two models are compared on exactly the same
+# train/validation/test hours.
+USE_IMAGES = True
 
 
-# ---------------------------------------------------------------------------
+# ----------------------------------------------------------------------
 # Dataset paths
-# ---------------------------------------------------------------------------
+# ----------------------------------------------------------------------
 PROJECT_ROOT = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_ROOT / "Data"
 DMI_DATA_DIR = DATA_DIR / "DMI"
 EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
 
+# DMI data: one weather_hourly_YEAR.csv per year in Data/DMI. The years
+# are listed explicitly, so other years in the folder are not used.
 DMI_YEARS = [2025, 2026]
-DMI_DATA = [
-    DMI_DATA_DIR / f"weather_hourly_{year}.csv"
-    for year in DMI_YEARS
-]
+DMI_DATA = [DMI_DATA_DIR / f"weather_hourly_{year}.csv" for year in DMI_YEARS]
 
-# ---------------------------------------------------------------------------
-# Dataset paths
-# ---------------------------------------------------------------------------
-
-PROJECT_ROOT = Path(__file__).resolve().parent
-DATA_DIR = PROJECT_ROOT / "Data"
-
-# DMI data
-DMI_DATA_DIR = DATA_DIR / "DMI"
-DMI_DATA = sorted(DMI_DATA_DIR.glob("weather_hourly_*.csv"))
-
-# EUMETSAT data
-EUMETSAT_DATA_DIR = DATA_DIR / "EUMETSAT"
+# EUMETSAT data.
 EUMETSAT_DATA = EUMETSAT_DATA_DIR / "satellite_images.csv"
 EUMETSAT_IMAGE_ROOT = EUMETSAT_DATA_DIR / "images"
 
-# Tensors written by DataPipeline.preprocess and read by TestAndTraining.dataloader
+# Tensors written by preprocess.py and read by dataloader.py.
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
 
-# ---------------------------------------------------------------------------
+
+# ----------------------------------------------------------------------
 # DMI data
-# ---------------------------------------------------------------------------
-# Raw measurement fields extracted from DMI files.
+# ----------------------------------------------------------------------
+# Raw measurement fields extracted from the DMI files.
 DMI_PARAMETERS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir"]
-VALID_TEMPERATURE_RANGE = (-40, 40) # Celcius
-VALID_HUMIDITY_RANGE = (0, 100) # Percent
-VALID_WIND_SPEED_RANGE = (0, 55) # m/s
-VALID_PRESSURE_RANGE = (900, 1100) # hPa
-# Gaps in a station's data of at most this many hours are filled by linear interpolation
+
+# Valid range of each parameter; values outside become NaN.
+VALID_TEMPERATURE_RANGE = (-40, 40)  # Celsius
+VALID_HUMIDITY_RANGE = (0, 100)  # Percent
+VALID_WIND_SPEED_RANGE = (0, 55)  # m/s
+VALID_PRESSURE_RANGE = (900, 1100)  # hPa
+
+# Gaps in a station's data of at most this many hours are filled by
+# linear interpolation.
 MAX_INTERPOLATION_GAP_HOURS = 3
-# Model input features, with wind direction represented as sine and cosine.
-FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
-# Excluded because of many long gaps in their data: 06032, 06049, 06108
+
+# Features stored in weather.pt by preprocess.py (read from the DMI CSV
+# files), with wind direction represented as sine and cosine.
+RAW_FEATURE_COLUMNS = ["temp_dry", "humidity", "wind_speed", "pressure", "wind_dir_sin", "wind_dir_cos"]
+
+# Hour of day and day of year as sine and cosine (UTC), computed by the
+# dataloader from the timestamps and given to every station. Set to
+# False to turn off.
+USE_TIME_FEATURES = True
+TIME_FEATURE_COLUMNS = ["hour_sin", "hour_cos", "day_of_year_sin", "day_of_year_cos"]
+
+# Model input features.
+FEATURE_COLUMNS = RAW_FEATURE_COLUMNS + (TIME_FEATURE_COLUMNS if USE_TIME_FEATURES else [])
+
+# Excluded because of many long gaps in their data: 06032, 06049, 06108.
 DMI_STATIONS = [
     "06019", "06030", "06031", "06041", "06056", "06058",
     "06060", "06065", "06068", "06070", "06072", "06073", "06080",
@@ -82,7 +122,6 @@ DMI_STATIONS = [
     "06116", "06118", "06119", "06120", "06123", "06124", "06126", "06135",
     "06138", "06141", "06147", "06149", "06151", "06188",
 ]
-
 
 DMI_STATIONS_BY_PARAM = {param: list(DMI_STATIONS) for param in DMI_PARAMETERS}
 
@@ -133,16 +172,21 @@ TARGET_COLUMNS = [
     for hour in range(1, PREDICT_HOURS + 1)
 ]
 
-# DMI station selection
-DMI_COUNTRY = "DNK" # removes stations from danish territories outside of Denmark (e.g., Greenland, Faroe Islands)
-DMI_REQUIRE_ALL_PARAMETERS = True # requires that all parameters are present for a station to be included in the dataset
-DMI_EXCLUDED_REGIONS = ["Bornholm", "Anholt"] # excludes the islands of Bornholm and Anholt from the dataset, as they are far from mainland Denmark
+# DMI station selection.
+# Removes stations in Danish territories outside Denmark (e.g.
+# Greenland and the Faroe Islands).
+DMI_COUNTRY = "DNK"
+# A station is only included if it measures every parameter.
+DMI_REQUIRE_ALL_PARAMETERS = True
+# Bornholm and Anholt are excluded, as they are far from mainland
+# Denmark.
+DMI_EXCLUDED_REGIONS = ["Bornholm", "Anholt"]
 DMI_EXCLUDED_STATION_COUNT = 6
 
 
-# ---------------------------------------------------------------------------
+# ----------------------------------------------------------------------
 # DMI LSTM
-# ---------------------------------------------------------------------------
+# ----------------------------------------------------------------------
 DMI_LSTM_INPUT_SIZE = DMI_N_FEATURES * N_LOCATIONS
 DMI_LSTM_HIDDEN_SIZE = 64
 DMI_LSTM_NUM_LAYERS = 2
@@ -150,17 +194,21 @@ DMI_LSTM_PARAMS = {
     "input_size": DMI_LSTM_INPUT_SIZE,
     "hidden_size": DMI_LSTM_HIDDEN_SIZE,
     "num_layers": DMI_LSTM_NUM_LAYERS,
+    "dropout": DROPOUT,
 }
 
 
-# ---------------------------------------------------------------------------
+# ----------------------------------------------------------------------
 # EUMETSAT CNN
-# ---------------------------------------------------------------------------
-
-CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE = 1
+# ----------------------------------------------------------------------
+# The CNN feature map is average pooled to an s x s grid before the
+# projection. s = 1 is global average pooling (keeps no information
+# about where in the image features are); s = 4 keeps a coarse 4 x 4
+# map of the image.
+CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE = 4
 CONV_EMBEDDING_SIZE = 128
 
-# Block 1: 3 -> 32 channels
+# Block 1: 3 -> 32 channels.
 CONV1_INPUT_CHANNELS = 3
 CONV1_OUTPUT_CHANNELS = 32
 CONV1_KERNEL_SIZE = 3
@@ -169,7 +217,7 @@ CONV1_PADDING = 1
 CONV1_MAXPOOL_KERNEL_SIZE = 2
 CONV1_MAXPOOL_STRIDE = 2
 
-# Block 2: 32 -> 64 channels
+# Block 2: 32 -> 64 channels.
 CONV2_INPUT_CHANNELS = CONV1_OUTPUT_CHANNELS
 CONV2_OUTPUT_CHANNELS = 64
 CONV2_KERNEL_SIZE = 3
@@ -178,7 +226,7 @@ CONV2_PADDING = 1
 CONV2_MAXPOOL_KERNEL_SIZE = 2
 CONV2_MAXPOOL_STRIDE = 2
 
-# Block 3: 64 -> 128 channels
+# Block 3: 64 -> 128 channels.
 CONV3_INPUT_CHANNELS = CONV2_OUTPUT_CHANNELS
 CONV3_OUTPUT_CHANNELS = 128
 CONV3_KERNEL_SIZE = 3
@@ -187,21 +235,25 @@ CONV3_PADDING = 1
 CONV3_MAXPOOL_KERNEL_SIZE = 2
 CONV3_MAXPOOL_STRIDE = 2
 
-# Global average pooling
+# Adaptive average pooling to an s x s grid.
 CONV_GLOBAL_POOL = {
     "output_size": CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE
 }
 
-# Projection from CNN features to embedding
+# Projection from the flattened pooled grid (channels * s * s) to the
+# embedding.
 CONV_PROJECTION = {
-    "in_features": CONV3_OUTPUT_CHANNELS,
+    "in_features": CONV3_OUTPUT_CHANNELS * CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE ** 2,
     "out_features": CONV_EMBEDDING_SIZE
 }
 
-CONV_IMAGE_SIZE = (256, 256)
+# Size preprocess.py resizes the images to, only used when RE_SIZE is
+# True. With RE_SIZE = False the images keep their downloaded size
+# (128 x 128).
+CONV_IMAGE_SIZE = (128, 128)
 RE_SIZE = False
 
-# Layer 1
+# Layer 1.
 CONV_LAYER_1 = {
     "in_channels": CONV1_INPUT_CHANNELS,
     "out_channels": CONV1_OUTPUT_CHANNELS,
@@ -215,7 +267,7 @@ CONV_LAYER_1_POOL = {
     "stride": CONV1_MAXPOOL_STRIDE,
 }
 
-# Layer 2
+# Layer 2.
 CONV_LAYER_2 = {
     "in_channels": CONV2_INPUT_CHANNELS,
     "out_channels": CONV2_OUTPUT_CHANNELS,
@@ -229,7 +281,7 @@ CONV_LAYER_2_POOL = {
     "stride": CONV2_MAXPOOL_STRIDE,
 }
 
-# Layer 3
+# Layer 3.
 CONV_LAYER_3 = {
     "in_channels": CONV3_INPUT_CHANNELS,
     "out_channels": CONV3_OUTPUT_CHANNELS,
@@ -244,9 +296,9 @@ CONV_LAYER_3_POOL = {
 }
 
 
-# ---------------------------------------------------------------------------
+# ----------------------------------------------------------------------
 # EUMETSAT CNN-LSTM
-# ---------------------------------------------------------------------------
+# ----------------------------------------------------------------------
 EUMETSAT_CNN_LSTM_INPUT_SIZE = CONV_EMBEDDING_SIZE
 EUMETSAT_CNN_LSTM_HIDDEN_SIZE = 64
 EUMETSAT_CNN_LSTM_NUM_LAYERS = 2
@@ -255,13 +307,16 @@ EUMETSAT_LSTM_PARAMS = {
     "input_size": EUMETSAT_CNN_LSTM_INPUT_SIZE,
     "hidden_size": EUMETSAT_CNN_LSTM_HIDDEN_SIZE,
     "num_layers": EUMETSAT_CNN_LSTM_NUM_LAYERS,
+    "dropout": DROPOUT,
 }
 
 
-# ---------------------------------------------------------------------------
+# ----------------------------------------------------------------------
 # Fully connected prediction head
-# ---------------------------------------------------------------------------
-FC_INPUT_SIZE = DMI_LSTM_HIDDEN_SIZE + EUMETSAT_CNN_LSTM_HIDDEN_SIZE
+# ----------------------------------------------------------------------
+# The satellite embedding is only part of the input when USE_IMAGES is
+# True.
+FC_INPUT_SIZE = DMI_LSTM_HIDDEN_SIZE + (EUMETSAT_CNN_LSTM_HIDDEN_SIZE if USE_IMAGES else 0)
 FC_HIDDEN_SIZE_1 = 128
 FC_OUT_FEATURES = N_LOCATIONS * PREDICT_HOURS
 FC_LAYER_1 = {
