@@ -1,15 +1,18 @@
 """
 DMI data extraction (optimized).
 
-Run directly (python DataPipeline/dmi_data.py) or from the repository root
-with python -m DataPipeline.dmi_data
-Do NOT paste into a Jupyter cell: on macOS multiprocessing uses "spawn", which
-needs the __main__ guard and importable worker functions.
+Run directly (python DataPipeline/dmi_data.py) or from the repository
+root with python -m DataPipeline.dmi_data. Choose the year with
+--year, e.g. python -m DataPipeline.dmi_data --year 2025.
+Do NOT paste into a Jupyter cell: on macOS multiprocessing uses
+"spawn", which needs the __main__ guard and importable worker
+functions.
 
 Requires pandas >= 2.0 (format="ISO8601").
 Optional speedup:  pip install orjson
 """
 
+import argparse
 import json
 import os
 import sys
@@ -20,13 +23,13 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-# PARAMETERS.py lives one folder up, so put the project root on the import path.
+# PARAMETERS.py lives one folder up, so put the project root on the
+# import path.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from PARAMETERS import (
-    DMI_COUNTRY,
     DMI_PARAMETERS,
     DMI_REQUIRE_ALL_PARAMETERS,
     DMI_STATIONS_BY_PARAM,
@@ -43,6 +46,7 @@ except ImportError:
 
 # ============================== Settings ==============================
 
+# Default year; choose another with --year (see the module docstring).
 year = 2026
 
 BASE_DIR = PROJECT_ROOT / "Data" / "DMI"
@@ -50,25 +54,18 @@ BASE_DIR = PROJECT_ROOT / "Data" / "DMI"
 DATA_DIR = BASE_DIR / str(year)
 
 PARAMETERS = DMI_PARAMETERS
-COUNTRY = DMI_COUNTRY
 
-# Hourly aggregation:
-# Each interval is [HH:00, next HH:00), timestamped at end of interval (next HH:00) UTC.
+# Hourly aggregation: each interval is [HH:00, next HH:00), timestamped
+# at the end of the interval (next HH:00) in UTC.
 TIME_INTERVAL = "1h"
 MIN_OBSERVATIONS = 1
 
 # Save both raw and hourly datasets.
 SAVE_RAW_DATA = True
 
-RAW_OUTPUT_FILE = (
-    BASE_DIR
-    / f"weather_raw_{year}.csv"
-)
+RAW_OUTPUT_FILE = BASE_DIR / f"weather_raw_{year}.csv"
 
-HOURLY_OUTPUT_FILE = (
-    BASE_DIR
-    / f"weather_hourly_{year}.csv"
-)
+HOURLY_OUTPUT_FILE = BASE_DIR / f"weather_hourly_{year}.csv"
 
 FILE_PATTERN = "*.txt"
 
@@ -77,10 +74,10 @@ PARAM_SET = frozenset(PARAMETERS)
 PARAM_DTYPE = pd.CategoricalDtype(PARAMETERS)
 
 
-# ============================== Helper functions ==============================
+# ========================== Helper functions ==========================
 
 def load_selected_stations():
-    """Get selected station IDs and coordinates from parameters.py."""
+    """Get selected station IDs and coordinates from PARAMETERS.py."""
 
     selected_by_param = {
         parameter: set(map(str, DMI_STATIONS_BY_PARAM.get(parameter, [])))
@@ -113,13 +110,14 @@ def load_selected_stations():
     if missing_coordinates:
         print(
             f"Warning: {len(missing_coordinates)} selected stations "
-            "have no coordinates in parameters.py."
+            "have no coordinates in PARAMETERS.py."
         )
 
     print(f"Selected stations: {len(selected_ids)}")
     print(f"Stations with coordinates: {len(station_coordinates)}")
 
     return selected_ids, station_coordinates
+
 
 def read_geojson_features(file_path):
     """
@@ -131,7 +129,8 @@ def read_geojson_features(file_path):
     3. Newline-delimited JSON (one JSON object per line).
     """
 
-    # Read bytes: orjson (and json) parse bytes directly, skipping a decode.
+    # Read bytes: orjson (and json) parse bytes directly, skipping a
+    # decode.
     content = file_path.read_bytes()
 
     # First, try reading the entire file as one JSON document.
@@ -142,9 +141,7 @@ def read_geojson_features(file_path):
             if "features" in data:
                 return data["features"]
 
-            if data.get("type") == "Feature":
-                return [data]
-
+            # A single Feature, or another single record.
             return [data]
 
         if isinstance(data, list):
@@ -175,10 +172,8 @@ def read_geojson_features(file_path):
             if "features" in record:
                 features.extend(record["features"])
 
-            elif record.get("type") == "Feature":
-                features.append(record)
-
             else:
+                # A single Feature, or another single record.
                 features.append(record)
 
         elif isinstance(record, list):
@@ -187,7 +182,7 @@ def read_geojson_features(file_path):
     return features
 
 
-# ------------------------------ Parallel reading ------------------------------
+# -------------------------- Parallel reading --------------------------
 
 _selected_ids = frozenset()
 _station_dtype = None
@@ -325,7 +320,6 @@ def extract_measurements(selected_ids):
     return df, found_coordinates
 
 
-
 def add_coordinates(frame, station_coordinates):
     """Attach lon/lat via a per-category lookup (vectorised, no merge)."""
 
@@ -353,7 +347,7 @@ def add_coordinates(frame, station_coordinates):
     return frame
 
 
-# ------------------------------ Wide and hourly data ------------------------------
+# ------------------------ Wide and hourly data ------------------------
 
 def create_wide_data(df, station_coordinates):
     """
@@ -374,13 +368,15 @@ def create_wide_data(df, station_coordinates):
 
     wide.columns = wide.columns.astype(str)
 
-    # Ensure all requested parameter columns exist (missing ones become NaN).
+    # Ensure all requested parameter columns exist (missing ones become
+    # NaN).
     wide = wide.reindex(columns=PARAMETERS).reset_index()
     wide.columns.name = None
 
     wide = add_coordinates(wide, station_coordinates)
 
-    # groupby already sorted by (observed, station_id), so no extra sort needed.
+    # groupby already sorted by (observed, station_id), so no extra sort
+    # is needed.
     return wide[
         [
             "observed",
@@ -417,8 +413,8 @@ def create_hourly_data(wide, station_coordinates, station_ids):
 
     values = wide[PARAMETERS].copy()
 
-    # Wind direction is circular (350 deg and 10 deg average to 0 deg, not
-    # 180 deg), so average its unit-vector components instead.
+    # Wind direction is circular (350 deg and 10 deg average to 0 deg,
+    # not 180 deg), so average its unit-vector components instead.
     direction = np.deg2rad(values["wind_dir"])
     values["_wind_dir_sin"] = np.sin(direction)
     values["_wind_dir_cos"] = np.cos(direction)
@@ -432,7 +428,8 @@ def create_hourly_data(wide, station_coordinates, station_ids):
     hourly_means = grouped[PARAMETERS].mean()
     hourly_counts = grouped[PARAMETERS].count()
 
-    # Replace the arithmetic wind_dir mean with the circular mean, in [0, 360).
+    # Replace the arithmetic wind_dir mean with the circular mean, in
+    # [0, 360).
     hourly_means["wind_dir"] = np.rad2deg(
         np.arctan2(
             grouped["_wind_dir_sin"].mean(),
@@ -450,8 +447,9 @@ def create_hourly_data(wide, station_coordinates, station_ids):
     hourly_means["wind_dir_sin"] = np.sin(wind_rad)
     hourly_means["wind_dir_cos"] = np.cos(wind_rad)
 
-    # Build a complete grid: every selected station x every hour of the year.
-    # Missing station-hours become NaN rows instead of being dropped.
+    # Build a complete grid: every selected station x every hour of the
+    # year. Missing station-hours become NaN rows instead of being
+    # dropped.
     end = min(
         pd.Timestamp(f"{year}-12-31 23:00", tz="UTC"),
         wide["observed"].max().floor(TIME_INTERVAL),
@@ -469,12 +467,13 @@ def create_hourly_data(wide, station_coordinates, station_ids):
     hourly_means = hourly_means.reindex(full_index)
     hourly = hourly_means.reset_index()
 
-    # reindex turned station_id into plain strings; add_coordinates needs a category.
+    # reindex turned station_id into plain strings; add_coordinates
+    # needs a category.
     hourly["station_id"] = hourly["station_id"].astype(
         pd.CategoricalDtype(sorted(station_ids))
     )
 
-    # Assign the timestamp to end of interval.
+    # Assign the timestamp to the end of the interval.
     hourly["observed"] = (
         hourly["observed"] + pd.Timedelta(TIME_INTERVAL)
     )
@@ -505,9 +504,24 @@ def create_hourly_data(wide, station_coordinates, station_ids):
     return hourly
 
 
-# ============================== Main ==============================
+# ================================ Main ================================
 
 def main():
+    global year, DATA_DIR, RAW_OUTPUT_FILE, HOURLY_OUTPUT_FILE
+
+    parser = argparse.ArgumentParser(
+        description="Extract DMI observations for one year"
+    )
+    parser.add_argument(
+        "--year",
+        type=int,
+        default=year,
+        help=f"year to extract (default {year})",
+    )
+    year = parser.parse_args().year
+    DATA_DIR = BASE_DIR / str(year)
+    RAW_OUTPUT_FILE = BASE_DIR / f"weather_raw_{year}.csv"
+    HOURLY_OUTPUT_FILE = BASE_DIR / f"weather_hourly_{year}.csv"
 
     print("=" * 60)
     print("DMI DATA EXTRACTION")
@@ -528,13 +542,11 @@ def main():
     # 2. Extract raw measurements (parallel).
     df, found_coordinates = extract_measurements(selected_ids)
 
-    # Measurement coordinates take precedence, saved ones are the fallback.
+    # Measurement coordinates take precedence, saved ones are the
+    # fallback.
     all_coordinates = {**station_coordinates, **found_coordinates}
 
-    # Measurement coordinates take precedence, saved ones are the fallback.
-    all_coordinates = {**station_coordinates, **found_coordinates}
-
-    # 4. Create wide-format raw data.
+    # 3. Create wide-format raw data.
     wide = create_wide_data(df, all_coordinates)
     del df
 
@@ -549,11 +561,14 @@ def main():
 
         print(f"Raw dataset saved to:\n{RAW_OUTPUT_FILE}")
 
-    # 5. Create hourly averages.
+    # 4. Create hourly averages.
     hourly = create_hourly_data(wide, all_coordinates, selected_ids)
-    # The dataloader merges DMI and EUMETSAT data on a column named "timestamp"
+
+    # The dataloader merges DMI and EUMETSAT data on a column named
+    # "timestamp".
     hourly = hourly.rename(columns={"observed": "timestamp"})
-    # 6. Save hourly dataset.
+
+    # 5. Save the hourly dataset.
     hourly.to_csv(
         HOURLY_OUTPUT_FILE,
         index=False
@@ -562,13 +577,14 @@ def main():
     print(f"\nHourly dataset saved to:\n{HOURLY_OUTPUT_FILE}")
 
     print("\nShare missing per parameter:")
-    print(hourly[[*PARAMETERS, "wind_dir_sin", "wind_dir_cos"]].isna().mean().round(3))
+    missing_columns = [*PARAMETERS, "wind_dir_sin", "wind_dir_cos"]
+    print(hourly[missing_columns].isna().mean().round(3))
 
     r = hourly["wind_dir_sin"] ** 2 + hourly["wind_dir_cos"] ** 2
     print(f"sin² + cos² range: {r.min():.6f} – {r.max():.6f}")
 
     print("\nFinished.")
-    
+
 
 if __name__ == "__main__":
     main()
