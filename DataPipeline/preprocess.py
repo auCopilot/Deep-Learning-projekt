@@ -2,8 +2,9 @@
 Preprocess DMI weather data and EUMETSAT satellite images into tensors
 that the dataloader can read directly.
 
-Run once (and again whenever the raw data changes):
-    python preprocess.py
+Run once from the repository root (and again whenever the raw data
+changes):
+    python -m DataPipeline.preprocess
 
 Everything is placed on one hourly time grid, so index t means the
 same hour in all saved files:
@@ -19,7 +20,16 @@ same hour in all saved files:
 T: hours, N: stations, F: features, C/H/W: image channels/height/width.
 """
 
+import sys
 from pathlib import Path
+
+# Put the project root (one folder up) on the import path, so
+# PARAMETERS.py and the Model, DataPipeline and TestAndTraining
+# packages are found both when this file is run directly and when it
+# is run as a module with python -m.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
 
 import numpy as np
 import pandas as pd

@@ -2,8 +2,8 @@
 Evaluate a trained run on the test split.
 
 Usage (from the repository root):
-    python test.py            # tests Model/Run29
-    python test.py --run 28   # tests another run
+    python -m TestAndTraining.test            # tests Model/Run29
+    python -m TestAndTraining.test --run 28   # tests another run
 
 The model is rebuilt from PARAMETERS.py, so PARAMETERS.py must have
 the same settings the run was trained with. They are checked against
@@ -12,6 +12,16 @@ the run's hyperparameters.json before testing.
 
 import argparse
 import json
+import sys
+from pathlib import Path
+
+# Put the project root (one folder up) on the import path, so
+# PARAMETERS.py and the Model, DataPipeline and TestAndTraining
+# packages are found both when this file is run directly and when it
+# is run as a module with python -m.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
 
 import pandas as pd
 import torch
@@ -33,7 +43,7 @@ from PARAMETERS import (
     USE_IMAGES,
 )
 from Model.model import FullModel
-from dataloader import create_dataloaders
+from TestAndTraining.dataloader import create_dataloaders
 
 DEFAULT_RUN = 29
 

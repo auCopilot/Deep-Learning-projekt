@@ -2,7 +2,7 @@
 Train the model, validate it after every epoch and save the run.
 
 Usage (from the repository root):
-    python train_and_validate_model.py
+    python -m TestAndTraining.train_and_validate_model
 
 Everything is saved in Model/Run<RUN>: hyperparameters.json (before
 training starts), losses.csv (after every epoch) and best_model.pth
@@ -11,86 +11,27 @@ folder already exists, so an earlier run is never overwritten.
 """
 
 import json
+import sys
+from pathlib import Path
+
+# Put the project root (one folder up) on the import path, so
+# PARAMETERS.py and the Model, DataPipeline and TestAndTraining
+# packages are found both when this file is run directly and when it
+# is run as a module with python -m.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
 
 import numpy as np
 import pandas as pd
 import torch
 
-from PARAMETERS import (
-    BATCH_SIZE,
-    CONV1_INPUT_CHANNELS,
-    CONV1_KERNEL_SIZE,
-    CONV1_MAXPOOL_KERNEL_SIZE,
-    CONV1_MAXPOOL_STRIDE,
-    CONV1_OUTPUT_CHANNELS,
-    CONV1_PADDING,
-    CONV1_STRIDE,
-    CONV2_INPUT_CHANNELS,
-    CONV2_KERNEL_SIZE,
-    CONV2_MAXPOOL_KERNEL_SIZE,
-    CONV2_MAXPOOL_STRIDE,
-    CONV2_OUTPUT_CHANNELS,
-    CONV2_PADDING,
-    CONV2_STRIDE,
-    CONV3_INPUT_CHANNELS,
-    CONV3_KERNEL_SIZE,
-    CONV3_MAXPOOL_KERNEL_SIZE,
-    CONV3_MAXPOOL_STRIDE,
-    CONV3_OUTPUT_CHANNELS,
-    CONV3_PADDING,
-    CONV3_STRIDE,
-    CONV_ADAPTIVEAVGPOOL2D_OUTPUT_SIZE,
-    CONV_EMBEDDING_SIZE,
-    CONV_IMAGE_SIZE,
-    CONV_PROJECTION,
-    DEVICE,
-    DMI_COUNTRY,
-    DMI_DATA,
-    DMI_EXCLUDED_REGIONS,
-    DMI_EXCLUDED_STATION_COUNT,
-    DMI_LSTM_HIDDEN_SIZE,
-    DMI_LSTM_INPUT_SIZE,
-    DMI_LSTM_NUM_LAYERS,
-    DMI_PARAMETERS,
-    DMI_REQUIRE_ALL_PARAMETERS,
-    DMI_STATIONS,
-    DROPOUT,
-    EPOCHS,
-    EUMETSAT_CNN_LSTM_HIDDEN_SIZE,
-    EUMETSAT_CNN_LSTM_INPUT_SIZE,
-    EUMETSAT_CNN_LSTM_NUM_LAYERS,
-    EUMETSAT_DATA,
-    EUMETSAT_IMAGE_ROOT,
-    FC_HIDDEN_SIZE_1,
-    FC_INPUT_SIZE,
-    FC_OUT_FEATURES,
-    FEATURE_COLUMNS,
-    GRAD_CLIP_NORM,
-    HISTORY_HOURS,
-    IMAGE_HISTORY_HOURS,
-    LEARNING_RATE,
-    LOSS_FUNCTION,
-    LR_SCHEDULER_FACTOR,
-    LR_SCHEDULER_PATIENCE,
-    N_LOCATIONS,
-    PATIENCE,
-    PREDICT_HOURS,
-    PREDICT_TEMPERATURE_CHANGE,
-    PROJECT_ROOT,
-    RE_SIZE,
-    RUN,
-    SHUFFLE,
-    USE_IMAGES,
-    VALID_HUMIDITY_RANGE,
-    VALID_PRESSURE_RANGE,
-    VALID_TEMPERATURE_RANGE,
-    VALID_WIND_SPEED_RANGE,
-    WEIGHT_DECAY,
-)
+from PARAMETERS import *
+
 from Model.model import FullModel
-from dataloader import create_dataloaders
-from train import train
-from validate import validate
+from TestAndTraining.dataloader import create_dataloaders
+from TestAndTraining.train import train
+from TestAndTraining.validate import validate
 
 
 def main():

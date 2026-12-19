@@ -12,10 +12,10 @@ import numpy as np
 # ----------------------------------------------------------------------
 # Earlier runs: Run24 was a 5-epoch test run. Run27 (Colab) and Run28
 # used 24 image hours and no seed.
-RUN = 29
+RUN = 31
 LEARNING_RATE = 0.001
 EPOCHS = 100
-BATCH_SIZE = 16
+BATCH_SIZE = 4
 SHUFFLE = True
 LOSS_FUNCTION = nn.MSELoss()
 DEVICE = torch.device(
